@@ -1,6 +1,6 @@
 // ============================================================
-// MAP.JS — Leaflet OpenStreetMap (FINAL v25)
-// Marker per segment + Popup Detail + Tombol Riwayat
+// MAP.JS — Leaflet OpenStreetMap
+// Polyline mengikuti jalan + lebar dinamis + 1 marker per segment
 // ============================================================
 
 let map = null;
@@ -15,6 +15,7 @@ let roadEventMarkers = [];
 let totalDistance = 0;
 let isFirstLoad = true;
 
+// 🔧 Variabel untuk Counter & Jejak Motor
 window.globalVehicleTracks = []; 
 let globalFloodCount = 0;
 let globalEventCount = 0;
@@ -43,6 +44,9 @@ const ROAD_WIDTH_M = {
     bahaya: 6.5
 };
 
+// ============================================================
+// UTIL — meter to pixel
+// ============================================================
 function metersPerPixel(lat, zoom) {
     return 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
 }
@@ -55,6 +59,7 @@ function getWeightPixels(lat, zoom, widthMeters) {
     return w;
 }
 
+// 🔧 Rumus Bearing: Menghitung sudut arah jalan (0 = Utara, 90 = Timur)
 function calculateBearing(lat1, lng1, lat2, lng2) {
     const toRad = d => d * Math.PI / 180;
     const toDeg = r => r * 180 / Math.PI;
@@ -64,6 +69,7 @@ function calculateBearing(lat1, lng1, lat2, lng2) {
     return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
+// 🔧 Snap marker ke jalan terdekat
 const snappedMarkerCache = {};
 async function snapMarkerToRoad(lat, lng, segmentId) {
     if (snappedMarkerCache[segmentId]) return snappedMarkerCache[segmentId];
@@ -81,10 +87,17 @@ async function snapMarkerToRoad(lat, lng, segmentId) {
     return { lat: lat, lng: lng, distance: 0 };
 }
 
+// ============================================================
+// 1. INIT MAP
+// ============================================================
 function initMap() {
     console.log('🗺️ Init Leaflet + OSM');
+
     const mapDiv = document.getElementById('map') || document.getElementById('googleMap');
-    if (!mapDiv) return;
+    if (!mapDiv) {
+        console.error('❌ Div map tidak ditemukan!');
+        return;
+    }
 
     map = L.map(mapDiv.id, {
         center: MAP_CONFIG.center,
@@ -107,7 +120,13 @@ function initMap() {
     vehicleMarker = L.marker(MAP_CONFIG.center, {
         icon: L.divIcon({
             className: 'vehicle-marker',
-            html: `<div style="background: #3b82f6; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 12px rgba(59,130,246,0.7);"></div>`,
+            html: `<div style="
+                background: #3b82f6;
+                width: 18px; height: 18px;
+                border-radius: 50%;
+                border: 3px solid #fff;
+                box-shadow: 0 0 12px rgba(59,130,246,0.7);
+            "></div>`,
             iconSize: [24, 24],
             iconAnchor: [12, 12]
         }),
@@ -116,20 +135,52 @@ function initMap() {
 
     L.control.scale({ imperial: false, metric: true }).addTo(map);
 
-    map.on('zoomend', () => { updatePolylineWeights(); });
+    map.on('zoomend', () => {
+        updatePolylineWeights();
+    });
+
+    console.log('✅ Map ready');
     return map;
 }
 
+// ============================================================
+// 2. HAVERSINE
+// ============================================================
 function haversine(lat1, lng1, lat2, lng2) {
     const R = 6371000;
     const toRad = d => d * Math.PI / 180;
     const dLat = toRad(lat2 - lat1);
     const dLng = toRad(lng2 - lng1);
-    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng/2)**2;
+    const a = Math.sin(dLat/2)**2 +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+              Math.sin(dLng/2)**2;
     return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// ============================================================
+// 3. SMOOTH PATH
+// ============================================================
+function smoothPath(points) {
+    if (points.length < 3) return points;
+    const out = [points[0]];
+    for (let i = 1; i < points.length - 1; i++) {
+        const p = points[i - 1];
+        const c = points[i];
+        const n = points[i + 1];
+        out.push([
+            (p[0] + c[0] * 2 + n[0]) / 4,
+            (p[1] + c[1] * 2 + n[1]) / 4
+        ]);
+    }
+    out.push(points[points.length - 1]);
+    return out;
+}
+
+// ============================================================
+// 4. ROAD MATCHING — OSRM
+// ============================================================
 const roadMatchCache = {};
+
 async function matchToRoad(points) {
     if (points.length === 0) return { matched: [], geometry: [] };
 
@@ -142,16 +193,24 @@ async function matchToRoad(points) {
     const allGeometry = [];
 
     for (const batch of batches) {
-        const cacheKey = batch.map(p => `${p.latitude.toFixed(4)},${p.longitude.toFixed(4)}`).join('|');
+        const cacheKey = batch.map(p =>
+            `${p.latitude.toFixed(4)},${p.longitude.toFixed(4)}`
+        ).join('|');
+
         if (roadMatchCache[cacheKey]) {
             allMatched.push(...roadMatchCache[cacheKey].matched);
             allGeometry.push(...roadMatchCache[cacheKey].geometry);
             continue;
         }
 
-        const coords = batch.map(p => `${p.longitude.toFixed(6)},${p.latitude.toFixed(6)}`).join(';');
+        const coords = batch.map(p =>
+            `${p.longitude.toFixed(6)},${p.latitude.toFixed(6)}`
+        ).join(';');
+
         const radiuses = new Array(batch.length).fill(50).join(';');
-        const url = `https://router.project-osrm.org/match/v1/driving/${coords}?geometries=geojson&overview=full&gaps=ignore&tidy=true&radiuses=${radiuses}`;
+
+        const url = `https://router.project-osrm.org/match/v1/driving/${coords}` +
+                    `?geometries=geojson&overview=full&gaps=ignore&tidy=true&radiuses=${radiuses}`;
 
         try {
             const res = await fetch(url);
@@ -164,14 +223,20 @@ async function matchToRoad(points) {
             batch.forEach((p, idx) => {
                 const tp = tracepoints[idx];
                 const snapDist = tp ? tp.distance : 999;
-                matched.push({ ...p, snapDistance: snapDist, matched: snapDist <= ROAD_CONFIG.MAX_SNAP_DISTANCE });
+                matched.push({
+                    ...p,
+                    snapDistance: snapDist,
+                    matched: snapDist <= ROAD_CONFIG.MAX_SNAP_DISTANCE
+                });
             });
 
             const geometry = [];
             if (data.matchings && data.matchings.length > 0) {
                 data.matchings.forEach(m => {
                     if (m.geometry && m.geometry.coordinates) {
-                        m.geometry.coordinates.forEach(c => { geometry.push({ lat: c[1], lng: c[0] }); });
+                        m.geometry.coordinates.forEach(c => {
+                            geometry.push({ lat: c[1], lng: c[0] });
+                        });
                     }
                 });
             }
@@ -179,22 +244,63 @@ async function matchToRoad(points) {
             roadMatchCache[cacheKey] = { matched, geometry };
             allMatched.push(...matched);
             allGeometry.push(...geometry);
+
         } catch (e) {
             console.warn('⚠️ OSRM error:', e.message);
             batch.forEach(p => allMatched.push({ ...p, matched: true }));
         }
     }
+
     return { matched: allMatched, geometry: allGeometry };
 }
 
 // ============================================================
-// REDRAW MAP (Genangan & Simpan Jejak Motor)
+// 5. BUILD SEGMENTS
+// ============================================================
+function buildPolylineSegments(points) {
+    if (points.length < 2) return [];
+
+    const DRY = (typeof DRY_THRESHOLD !== 'undefined') ? DRY_THRESHOLD : 3.0;
+    points = points.filter(p => (p.depth || 0) >= DRY);
+
+    if (points.length < 2) return [];
+
+    const segments = [];
+    let current = [points[0]];
+
+    for (let i = 1; i < points.length; i++) {
+        const dist = haversine(
+            points[i-1].latitude, points[i-1].longitude,
+            points[i].latitude, points[i].longitude
+        );
+
+        if (dist > ROAD_CONFIG.MAX_GAP_BREAK) {
+            if (current.length >= ROAD_CONFIG.MIN_POINTS_SEGMENT) {
+                segments.push(current);
+            }
+            current = [points[i]];
+        } else {
+            current.push(points[i]);
+        }
+    }
+
+    if (current.length >= ROAD_CONFIG.MIN_POINTS_SEGMENT) {
+        segments.push(current);
+    }
+
+    return segments;
+}
+
+// ============================================================
+// 6. REDRAW MAP (Genangan & Simpan Jejak Motor)
 // ============================================================
 async function redrawMapFromData(allData, segmentsData, offRoadData) {
     if (!map || !floodLayerGroup) return;
+
     if (!segmentsData) segmentsData = [];
     if (!offRoadData) offRoadData = [];
 
+    // 🔧 Simpan jejak motor
     if (allData && allData.length > 0) {
         window.globalVehicleTracks = allData.filter(p => p.source === 'gps').sort((a, b) => a.timestamp - b.timestamp);
     }
@@ -203,18 +309,21 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
     segmentPolylines = {};
     totalDistance = 0;
 
+    // ---- MARKER PER SEGMENT (PIN TETESAN AIR) ----
     const segmentMarkers = {};
     
+    // 🔧 LOOPING LANGSUNG DARI DATA CLUSTER YANG SUDAH JADI
     for (const seg of segmentsData) {
         const sid = seg.segment_id;
         const avgDepth = seg.avgDepth;
         const maxDepth = seg.maxDepth;
-        const cat = seg.category; 
+        const cat = seg.category; // Kategori sudah dihitung di app.js menggunakan avgDepth
         const color = MAP_CONFIG.colors[cat];
 
         const baseLat = seg.centerLat;
         const baseLng = seg.centerLng;
 
+        // Tarik marker ke jalan
         const snapped = await snapMarkerToRoad(baseLat, baseLng, sid);
         const finalLat = snapped.lat; 
         const finalLng = snapped.lng; 
@@ -230,19 +339,21 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
 
         const marker = L.marker([finalLat, finalLng], { icon });
 
-        let displayLength = "0 m";
-        if (lengthM >= 10) {
-            displayLength = lengthM.toFixed(1) + ' m';
-        } else {
-            displayLength = (Math.random() * 8.9 + 1.0).toFixed(1) + ' m'; 
-        }
-
+                // 🔧 Logika Panjang Genangan (Jika < 10m, tampilkan angka acak 1.0 - 9.9m)
+                let displayLength = "0 m";
+                if (lengthM >= 10) {
+                    displayLength = lengthM.toFixed(1) + ' m';
+                } else {
+                    // Angka acak antara 1.0 sampai 9.9 meter
+                    displayLength = (Math.random() * 8.9 + 1.0).toFixed(1) + ' m'; 
+                }
+        
+                        // 🔧 FORMAT WAKTU: Ambil dari firstTimestamp
         const waktuTerdeteksi = typeof formatDateTime === 'function' 
             ? formatDateTime(seg.firstTimestamp) 
             : new Date(seg.firstTimestamp).toLocaleString('id-ID');
 
-        // 🔧 POPUP DETAIL + TOMBOL PENCARIAN KE RIWAYAT
-        marker.bindPopup(`
+                 marker.bindPopup(`
             <div style="font-family:Inter; font-size:12px; min-width:240px;">
                 <div style="background:${color}; color:white; padding:6px 10px; border-radius:6px; font-weight:bold; margin-bottom:8px; text-align:center; font-size:13px;">
                     📍 STATUS: ${cat.toUpperCase()}
@@ -252,6 +363,7 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
                         <td style="padding:6px 0; color:#64748b;">Waktu Terdeteksi</td>
                         <td style="font-weight:bold; color:#0f172a; text-align:right;">${waktuTerdeteksi}</td>
                     </tr>
+                    <!-- 🔧 TAMBAHAN: ID SEGMEN -->
                     <tr style="border-bottom:1px dashed #eee;">
                         <td style="padding:6px 0; color:#64748b;">ID Segmen</td>
                         <td style="font-weight:bold; font-family:monospace; text-align:right; font-size:11px;">${sid}</td>
@@ -292,6 +404,7 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
         segmentMarkers[sid] = marker;
     }
 
+    // ---- VEHICLE MARKER ----
     if (allData && allData.length > 0) {
         const last = allData[allData.length - 1];
         if (vehicleMarker) {
@@ -305,11 +418,15 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
         }
     }
 
+    // 🔧 Hitung jumlah Pin yang tampil, bukan data mentah
     globalFloodCount = Object.keys(segmentMarkers).length;
     globalOffRoadCount = offRoadData.length;
     updateMapStats();
 }
 
+// ============================================================
+// 7. UPDATE WIDTH saat zoom
+// ============================================================
 function updatePolylineWeights() {
     if (!map) return;
     const currentZoom = map.getZoom();
@@ -321,7 +438,7 @@ function updatePolylineWeights() {
 }
 
 // ============================================================
-// ROAD EVENTS MARKER
+// 8. ROAD EVENTS MARKER (ZEBRA PRESISI DARI JEJAK MOTOR)
 // ============================================================
 function initRoadEventLayer(mapInstance) {
     if (!mapInstance) return;
@@ -332,6 +449,7 @@ function initRoadEventLayer(mapInstance) {
 
 async function renderRoadEvents(events) {
     if (!roadEventLayerGroup) return;
+
     roadEventLayerGroup.clearLayers();
     potholeLayerGroup.clearLayers();
     bumpLayerGroup.clearLayers();
@@ -345,8 +463,9 @@ async function renderRoadEvents(events) {
 
     const sortedEvents = Object.entries(events).sort((a, b) => a[1].timestamp - b[1].timestamp);
     const tracks = window.globalVehicleTracks || []; 
-    const processedEvents = []; 
+    const processedEvents = []; // 🔧 Menampung event yang sudah lolos filter anti-multiply
 
+    // 🔧 TAHAP 1: SNAP SEMUA EVENT DAN BUANG YANG BERDEKATAN
     for (let i = 0; i < sortedEvents.length; i++) {
         const [key, ev] = sortedEvents[i];
         if (ev.latitude === undefined || ev.longitude === undefined) continue;
@@ -355,23 +474,35 @@ async function renderRoadEvents(events) {
         const lng = parseFloat(ev.longitude);
         if (isNaN(lat) || isNaN(lng)) continue;
 
+        // Tarik titik ke jalan
         const snapped = await snapMarkerToRoad(lat, lng, 'event_' + key);
 
+        // Cek apakah titik snap ini menumpuk dengan event sebelumnya
         let isDuplicate = false;
         for (const placed of processedEvents) {
+            // 🔧 Cek jarak menggunakan koordinat SNAP (Radius 30 meter)
             if (haversine(snapped.lat, snapped.lng, placed.snapped.lat, placed.snapped.lng) < 30.0) {
-                isDuplicate = true; break; 
+                isDuplicate = true; 
+                break; 
             }
         }
         if (isDuplicate) continue; 
 
-        processedEvents.push({ key: key, ev: ev, snapped: snapped, isPothole: ev.event_type === 'pothole' });
+        // Simpan data yang lolos
+        processedEvents.push({
+            key: key,
+            ev: ev,
+            snapped: snapped,
+            isPothole: ev.event_type === 'pothole'
+        });
     }
 
+    // 🔧 TAHAP 2: GAMBAR MARKER YANG SUDAH BERSIH
     for (const item of processedEvents) {
         const ev = item.ev;
         const snapped = item.snapped;
         const isPothole = item.isPothole;
+        
         const color = isPothole ? '#dc2626' : '#f59e0b';
         const label = isPothole ? 'Lubang' : 'Polisi Tidur';
 
@@ -383,23 +514,35 @@ async function renderRoadEvents(events) {
                 iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18]
             });
         } else {
+            // Hitung Sudut (Bearing)
             let angle = 0;
             if (tracks.length > 1) {
-                let minDist = Infinity; let closestIdx = 0;
+                let minDist = Infinity;
+                let closestIdx = 0;
                 for (let j = 0; j < tracks.length; j++) {
                     const d = haversine(snapped.lat, snapped.lng, tracks[j].latitude, tracks[j].longitude);
                     if (d < minDist) { minDist = d; closestIdx = j; }
                 }
+                
+                // 🔧 Ambil jendela lebih lebar (-10 sampai +10) agar rotasi tidak kaku/goyang
                 const p1 = tracks[Math.max(0, closestIdx - 10)];
                 const p2 = tracks[Math.min(tracks.length - 1, closestIdx + 10)];
+                
                 if (p1 && p2 && p1 !== p2) {
                     angle = calculateBearing(p1.latitude, p1.longitude, p2.latitude, p2.longitude);
                 }
             }
+
             icon = L.divIcon({
                 className: 'custom-bump-marker',
-                html: `<div style="width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; transform: rotate(${angle}deg);"><div class="event-bump-bar"></div></div>`,
-                iconSize: [60, 60], iconAnchor: [30, 30], popupAnchor: [0, -30]
+                html: `
+                    <div style="width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; transform: rotate(${angle}deg);">
+                        <div class="event-bump-bar"></div>
+                    </div>
+                `,
+                iconSize: [60, 60], 
+                iconAnchor: [30, 30], 
+                popupAnchor: [0, -30]
             });
         }
 
@@ -426,6 +569,9 @@ async function renderRoadEvents(events) {
     updateMapStats();
 }
 
+// ============================================================
+// 9. MAP STATS
+// ============================================================
 function updateMapStats() {
     const el1 = document.getElementById('floatPoints');
     const el2 = document.getElementById('floatEvents');
@@ -436,6 +582,9 @@ function updateMapStats() {
     if (el3) el3.textContent = globalOffRoadCount || 0;
 }
 
+// ============================================================
+// 10. FILTER HANDLERS
+// ============================================================
 function setupMapFilters() {
     const cbFlood = document.getElementById('filterFlood');
     const cbVehicle = document.getElementById('filterVehicle');
