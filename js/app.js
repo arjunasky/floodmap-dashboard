@@ -957,6 +957,24 @@ window.hapusEventJalan = function(key) {
     }
 };
 
+// 🔧 FUNGSI UNTUK TOMBOL "LIHAT DETAIL SENSOR" DI PETA
+window.openDetailLogs = function(segmentId) {
+    // 1. Pindah ke halaman Sensor Logs
+    const navLink = document.querySelector('.nav-link[data-page="sensorlogs"]');
+    if (navLink) navLink.click();
+
+    // 2. Tunggu sebentar (100ms) agar halaman selesai dimuat, lalu isi filter pencarian
+    setTimeout(() => {
+        const searchInput = document.getElementById('logsSearch');
+        if (searchInput) {
+            searchInput.value = segmentId;
+            // Trigger event 'input' agar fungsi applyLogsFilter() berjalan otomatis
+            const event = new Event('input', { bubbles: true });
+            searchInput.dispatchEvent(event);
+        }
+    }, 100);
+};
+
 window.APP = APP;
 window.initMap = initMap;
 window.resetViewOnly = resetViewOnly;

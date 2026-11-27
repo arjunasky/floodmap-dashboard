@@ -183,7 +183,7 @@ function updateHistoryTable(dataArray) {
     if (!tbody) return;
 
     if (!dataArray || dataArray.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">Tidak ada riwayat</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="empty">Tidak ada riwayat</td></tr>';
         setText('historyCount', '(0 entri)');
         return;
     }
@@ -193,21 +193,30 @@ function updateHistoryTable(dataArray) {
     tbody.innerHTML = sorted.map((d, i) => {
         const st = getStatusLabel(d.status);
         const loc = getLocationName(d);
+        const depth = parseFloat(d.depth) || 0;
+        const imuZ = parseFloat(d.imuZ) || 0;
+        const imuMag = parseFloat(d.imuMag) || 0;
+        const pitch = parseFloat(d.pitch) || 0;
+        const roll = parseFloat(d.roll) || 0;
+        const segment = (d.segment_id || '-').substring(0, 12);
+
         return `<tr>
             <td>${i+1}</td>
-            <td>${formatDateTime(d.timestamp)}</td>
+            <td style="white-space:nowrap;">${formatDateTime(d.timestamp)}</td>
             <td>${loc}</td>
-            <td>${d.depth}</td>
+            <td><strong>${depth.toFixed(1)}</strong></td>
             <td><span class="status-badge ${st.cls}">${st.label}</span></td>
-            <td style="font-size:11px; color:#64748b;">
-                ${(d.latitude||0).toFixed(4)}, ${(d.longitude||0).toFixed(4)}
-            </td>
+            <td>${imuZ.toFixed(2)}</td>
+            <td>${imuMag.toFixed(2)}</td>
+            <td>${pitch.toFixed(1)}°</td>
+            <td>${roll.toFixed(1)}°</td>
+            <td>${d.satellites || 0}</td>
+            <td style="font-size:10px;">${segment}</td>
         </tr>`;
     }).join('');
 
     setText('historyCount', `(${dataArray.length} entri)`);
 }
-
 // ============================================================
 // NOTIFIKASI
 // ============================================================

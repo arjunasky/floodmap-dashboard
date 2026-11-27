@@ -353,18 +353,21 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
             ? formatDateTime(seg.firstTimestamp) 
             : new Date(seg.firstTimestamp).toLocaleString('id-ID');
 
-        marker.bindPopup(`
+         marker.bindPopup(`
             <div style="font-family:Inter; font-size:12px; min-width:240px;">
                 <div style="background:${color}; color:white; padding:6px 10px; border-radius:6px; font-weight:bold; margin-bottom:8px; text-align:center; font-size:13px;">
                     📍 STATUS: ${cat.toUpperCase()}
                 </div>
                 <table style="width:100%; border-collapse:collapse; font-size:12px;">
-                    <!-- 🔧 BARIS BARU: WAKTU DETEKSI -->
                     <tr style="border-bottom:1px dashed #eee;">
                         <td style="padding:6px 0; color:#64748b;">Waktu Terdeteksi</td>
                         <td style="font-weight:bold; color:#0f172a; text-align:right;">${waktuTerdeteksi}</td>
                     </tr>
-                    
+                    <!-- 🔧 TAMBAHAN: JUMLAH PEMBACAAN -->
+                    <tr style="border-bottom:1px dashed #eee;">
+                        <td style="padding:6px 0; color:#64748b;">Jumlah Pembacaan</td>
+                        <td style="font-weight:bold; text-align:right;">${seg.pointCount || 1} kali</td>
+                    </tr>
                     <tr style="border-bottom:1px dashed #eee;">
                         <td style="padding:6px 0; color:#64748b;">Koordinat Jalan</td>
                         <td style="font-weight:bold; font-family:monospace; text-align:right;">${finalLat.toFixed(6)}, ${finalLng.toFixed(6)}</td>
@@ -386,6 +389,11 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
                         <td style="font-weight:bold; color:#ef4444; text-align:right;">${maxDepth.toFixed(1)} cm</td>
                     </tr>
                 </table>
+                
+                <!-- 🔧 TOMBOL MENUJU SENSOR LOGS -->
+                <button onclick="window.openDetailLogs('${sid}')" style="width:100%; margin-top:12px; padding:8px; background:#3b82f6; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold; font-family:inherit; font-size:12px; display:flex; justify-content:center; align-items:center; gap:6px;">
+                    <i class="ti ti-list-search"></i> Lihat Detail Sensor
+                </button>
             </div>
         `);
 
