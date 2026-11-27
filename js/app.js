@@ -1,6 +1,5 @@
 // ============================================================
-// APP.JS — Main Application Logic
-// FloodMap Makassar — 1 Segment = 1 Titik Flood
+// APP.JS — Main Application Logic (FIXED FILTER & RACE CONDITION)
 // ============================================================
 
 const APP = {
@@ -21,9 +20,11 @@ let currentAllData = [];
 let currentVehicleData = [];
 let currentFloodData = [];
 let currentOffRoadData = [];
-let currentFloodSegments = [];   // 🔧 1 segment = 1 titik flood
+let currentFloodSegments = [];   // 1 segment = 1 titik flood
 let currentEvents = {};
-let currentHistoryData = null;
+
+// 🔧 Variabel untuk menyimpan status filter di Riwayat Genangan
+let currentHistoryData = null; // null = tampil semua, Array = tampil hasil filter
 
 // Sensor Logs
 let currentLogsData = [];
@@ -37,6 +38,26 @@ const DEVICE_TIMEOUT_MS  = 20000;
 
 // Firebase connection
 let firebaseConnected = true;
+
+// ============================================================
+// 🔧 FUNGSI PUSAT UNTUK MERENDER RIWAYAT (ANTI-TIMPA)
+// ============================================================
+function renderHistoryTable() {
+    // Jika currentHistoryData null, tampilkan semua. Jika ada isinya, tampilkan filter.
+    const dataToRender = currentHistoryData !== null ? currentHistoryData : currentAllData;
+    updateHistoryTable(dataToRender);
+
+    const btnReset = document.getElementById('btnResetHistoryFilter');
+    const countEl = document.getElementById('historyCount');
+
+    if (currentHistoryData !== null) {
+        if (btnReset) btnReset.style.display = 'block';
+        if (countEl) countEl.textContent = `(${currentHistoryData.length} entri - Terfilter)`;
+    } else {
+        if (btnReset) btnReset.style.display = 'none';
+        if (countEl) countEl.textContent = `(${currentAllData.length} entri)`;
+    }
+}
 
 // ============================================================
 // INIT
@@ -89,7 +110,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentAllData = allData;
         currentVehicleData = allData.filter(p => p.source === 'gps');
 
-        // 🔧 FILTER: HANYA depth >= 3 cm
+        // FILTER: HANYA depth >= 3 cm
         const withFlood = allData.filter(p =>
             p.source === 'gps' &&
             p.depth >= DRY_THRESHOLD &&
@@ -106,7 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
             currentOffRoadData = [];
         }
 
-        // 🔧 GROUP SEGMENT — 1 segment = 1 titik flood
+        // GROUP SEGMENT — 1 segment = 1 titik flood
         currentFloodSegments = groupFloodSegments(currentFloodData);
 
         console.log(`📊 GPS: ${currentVehicleData.length} | Raw: ${currentFloodData.length} | Segmen: ${currentFloodSegments.length}`);
@@ -115,10 +136,12 @@ document.addEventListener('DOMContentLoaded', () => {
             filterTable: true, 
             segmentCount: currentFloodSegments.length 
         });
-        updateHistoryTable(currentAllData);
+        
+        // 🔧 GUNAKAN FUNGSI PUSAT (Jangan panggil updateHistoryTable langsung)
+        renderHistoryTable(); 
+        
         updateNotif(currentAllData);
         updateCharts(currentFloodData);
-        // updateOffRoadStats(currentOffRoadData);
         updateFloodSegmentsTable(currentFloodSegments);
 
         redrawMapFromData(currentVehicleData, currentFloodSegments, currentOffRoadData)
@@ -134,7 +157,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     filterTable: true, 
                     segmentCount: currentFloodSegments.length 
                 });
-                updateHistoryTable(currentAllData);
+                // 🔧 GUNAKAN FUNGSI PUSAT
+                renderHistoryTable();
             });
         }
     });
@@ -159,12 +183,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const status = (reading.status || 'aman').toLowerCase();
         const source = reading.source || 'fallback';
 
-        // 🔧 AUTO DELETE (DETEKSI SURUT) DITAMBAHKAN DI SINI
+        // AUTO DELETE (DETEKSI SURUT)
         if (depth < DRY_THRESHOLD && lat !== 0 && lng !== 0 && source === 'gps' && sats >= 4) {
             if (currentFloodSegments && currentFloodSegments.length > 0) {
                 currentFloodSegments.forEach(seg => {
                     const dist = haversine(lat, lng, seg.centerLat, seg.centerLng);
-                    if (dist <= 40.0) { // Dalam radius 40m
+                    if (dist <= 40.0) {
                         if (!window._deletingSegments) window._deletingSegments = {};
                         if (!window._deletingSegments[seg.segment_id]) {
                             window._deletingSegments[seg.segment_id] = true;
@@ -323,7 +347,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ============================================================
 // GROUP FLOOD POINTS → SEGMENTS (1 segment = 1 titik flood)
-// 🔧 REVISI: SPATIAL CLUSTERING 40 METER
 // ============================================================
 function groupFloodSegments(floodData) {
     if (!floodData || floodData.length === 0) return [];
@@ -732,11 +755,9 @@ function setupNavigation() {
                 applyLogsFilter();
                 updateLogsStats();
             }
-                                   // 🔧 PERBAIKAN: Jangan gunakan .length > 0, tapi cek null
+            // 🔧 GUNAKAN FUNGSI PUSAT
             if (page === 'history') {
-                updateHistoryTable(currentHistoryData !== null ? currentHistoryData : currentAllData);
-                const btnReset = document.getElementById('btnResetHistoryFilter');
-                if (btnReset) btnReset.style.display = currentHistoryData !== null ? 'block' : 'none';
+                renderHistoryTable();
             }
         });
     });
@@ -963,19 +984,16 @@ window.hapusEventJalan = function(key) {
             .catch(err => alert('❌ Gagal menghapus: ' + err.message));
     }
 };
+
 // 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA
 window.openDetailLogs = function(segmentId) {
     if (!segmentId) return;
-    
-    // Pisahkan jika ada ID ganda (misal: "seg_123, seg_456")
     const idList = segmentId.split(',').map(id => id.trim());
     
-    // 1. Ambil dari data Flood Points
     let dataFromFlood = currentAllData.filter(d => 
         d.segment_id && idList.some(id => String(d.segment_id).includes(id)) && parseFloat(d.depth) >= 3
     );
 
-    // 2. Ambil dari data Sensor Logs
     const logsArray = Object.values(currentLogsData || {});
     let dataFromLogs = logsArray.filter(log => 
         log.segment_id && idList.some(id => String(log.segment_id).includes(id)) && parseFloat(log.depth) >= 3
@@ -989,7 +1007,6 @@ window.openDetailLogs = function(segmentId) {
         roll: parseFloat(log.roll) || 0
     }));
 
-    // 3. Gabungkan dan buang duplikat
     const combinedMap = new Map();
     [...dataFromFlood, ...dataFromLogs].forEach(item => {
         if (item.timestamp && !combinedMap.has(item.timestamp)) {
@@ -997,23 +1014,15 @@ window.openDetailLogs = function(segmentId) {
         }
     });
     
-    // 4. Simpan ke variabel global (bisa berisi array kosong jika tidak ada data)
+    // Set data filter
     currentHistoryData = Array.from(combinedMap.values());
     
-    // 5. Pindah halaman
+    // Pindah halaman
     const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click(); 
     
-    // 6. Render paksa setelah pindah
-    setTimeout(() => {
-        updateHistoryTable(currentHistoryData);
-        const countEl = document.getElementById('historyCount');
-        if (countEl) {
-            countEl.textContent = `(${currentHistoryData.length} entri - Segmen: ${idList[0]})`;
-        }
-        const btnReset = document.getElementById('btnResetHistoryFilter');
-        if (btnReset) btnReset.style.display = 'block';
-    }, 100);
+    // Paksa render
+    renderHistoryTable();
 };
 
 // 🔧 FUNGSI UNTUK TOMBOL HAPUS FILTER
@@ -1022,9 +1031,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnReset) {
         btnReset.addEventListener('click', () => {
             currentHistoryData = null; // Reset ke null agar kembali ke semua data
-            btnReset.style.display = 'none';
-            updateHistoryTable(currentAllData);
-            setText('historyCount', `(${currentAllData.length} entri)`);
+            renderHistoryTable();
         });
     }
 });
