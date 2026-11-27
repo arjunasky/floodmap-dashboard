@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateHistoryTable(currentAllData);
         updateNotif(currentAllData);
         updateCharts(currentFloodData);
-        updateOffRoadStats(currentOffRoadData);
+        // updateOffRoadStats(currentOffRoadData);
         updateFloodSegmentsTable(currentFloodSegments);
 
         redrawMapFromData(currentVehicleData, currentFloodSegments, currentOffRoadData)
