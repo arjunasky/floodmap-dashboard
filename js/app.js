@@ -731,6 +731,9 @@ function setupNavigation() {
                 applyLogsFilter();
                 updateLogsStats();
             }
+             if (page === 'history') {
+                updateHistoryTable(currentAllData.filter(p => p.depth >= 3)); 
+            }
         });
     });
 
@@ -958,21 +961,27 @@ window.hapusEventJalan = function(key) {
 };
 
 // 🔧 FUNGSI UNTUK TOMBOL "LIHAT DETAIL SENSOR" DI PETA
+// 🔧 FUNGSI UNTUK TOMBOL "LIHAT DETAIL SENSOR" DI PETA
 window.openDetailLogs = function(segmentId) {
-    // 1. Pindah ke halaman Sensor Logs
-    const navLink = document.querySelector('.nav-link[data-page="sensorlogs"]');
+    // 1. Pindah ke halaman Riwayat Genangan
+    const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click();
 
-    // 2. Tunggu sebentar (100ms) agar halaman selesai dimuat, lalu isi filter pencarian
+    // 2. Ambil ID segmen pertama (jika ada gabungan koma)
+    const firstId = segmentId.split(',')[0].trim();
+
+    // 3. Filter currentAllData hanya untuk segmen tersebut dan depth >= 3cm
+    const filteredData = currentAllData.filter(d => 
+        d.segment_id && d.segment_id.includes(firstId) && d.depth >= 3
+    );
+
+    // 4. Tampilkan ke tabel Riwayat Genangan
     setTimeout(() => {
-        const searchInput = document.getElementById('logsSearch');
-        if (searchInput) {
-            searchInput.value = segmentId;
-            // Trigger event 'input' agar fungsi applyLogsFilter() berjalan otomatis
-            const event = new Event('input', { bubbles: true });
-            searchInput.dispatchEvent(event);
-        }
-    }, 100);
+        updateHistoryTable(filteredData);
+        // Ubah teks counter agar menandakan ini adalah data terfilter
+        const countEl = document.getElementById('historyCount');
+        if (countEl) countEl.textContent = `(${filteredData.length} entri - Segmen: ${firstId})`;
+    }, 150);
 };
 
 window.APP = APP;
