@@ -966,58 +966,61 @@ window.hapusEventJalan = function(key) {
 window.openDetailLogs = function(segmentId) {
     const firstId = segmentId.split(',')[0].trim();
     
-    // 1. Siapkan data filter
-    let filteredData = currentAllData.filter(d => 
-        d.segment_id && d.segment_id.includes(firstId) && d.depth >= 3
-    );
+    // 1. Ambil data dari Flood Points
+    let dataFromFlood = currentAllData.filter(d => {
+        if (!d.segment_id) return false;
+        return String(d.segment_id).includes(firstId) && parseFloat(d.depth) >= 3;
+    });
 
-    // 2. Jika datanya sedikit, ambil dari Sensor Logs (lebih lengkap)
-    if (filteredData.length <= 1) {
-        const logsArray = Object.values(currentLogsData || {});
-        filteredData = logsArray.filter(log => 
-            log.segment_id && log.segment_id.includes(firstId) && parseFloat(log.depth) >= 3
-        ).map(log => ({
-            ...log,
-            depth: parseFloat(log.depth) || 0,
-            timestamp: parseFloat(log.timestamp) || 0,
-            imuZ: parseFloat(log.imuZ) || 0,
-            imuMag: parseFloat(log.imuMag) || 0,
-            pitch: parseFloat(log.pitch) || 0,
-            roll: parseFloat(log.roll) || 0
-        }));
-    }
+    // 2. Ambil data dari Sensor Logs (jika flood points kosong atau kurang)
+    const logsArray = Object.values(currentLogsData || {});
+    let dataFromLogs = logsArray.filter(log => {
+        if (!log.segment_id) return false;
+        return String(log.segment_id).includes(firstId) && parseFloat(log.depth) >= 3;
+    }).map(log => ({
+        ...log,
+        depth: parseFloat(log.depth) || 0,
+        timestamp: parseFloat(log.timestamp) || 0,
+        imuZ: parseFloat(log.imuZ) || 0,
+        imuMag: parseFloat(log.imuMag) || 0,
+        pitch: parseFloat(log.pitch) || 0,
+        roll: parseFloat(log.roll) || 0
+    }));
 
-    // 3. Simpan ke variabel global
+    // 3. Gabungkan dan hilangkan duplikat berdasarkan timestamp
+    const combinedMap = new Map();
+    [...dataFromFlood, ...dataFromLogs].forEach(item => {
+        if (!combinedMap.has(item.timestamp)) {
+            combinedMap.set(item.timestamp, item);
+        }
+    });
+    
+    const filteredData = Array.from(combinedMap.values());
+    
+    // Debugging: Cek di Console (F12) apakah data ditemukan
+    console.log(`[DEBUG] Mencari Segmen: ${firstId}`);
+    console.log(`[DEBUG] Di Flood Points: ${dataFromFlood.length} | Di Sensor Logs: ${dataFromLogs.length} | Total Akhir: ${filteredData.length}`);
+
+    // 4. Simpan ke variabel global
     currentHistoryData = filteredData;
     
-    // 4. Pindah halaman
+    // 5. Pindah halaman
     const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click(); 
     
-    // 5. Render tabel secara manual setelah pindah
+    // 6. Render tabel secara paksa setelah halaman pindah
     setTimeout(() => {
         updateHistoryTable(currentHistoryData);
         
         const countEl = document.getElementById('historyCount');
-        if (countEl) countEl.textContent = `(${currentHistoryData.length} entri - Segmen: ${firstId})`;
+        if (countEl) {
+            countEl.textContent = `(${currentHistoryData.length} entri - Segmen: ${firstId})`;
+        }
         
         const btnReset = document.getElementById('btnResetHistoryFilter');
         if (btnReset) btnReset.style.display = 'block';
-    }, 50);
+    }, 150); // Waktu tunggu dinaikkan agar tidak bentrok dengan navigasi
 };
-
-// 🔧 FUNGSI UNTUK TOMBOL "HAPUS FILTER"
-document.addEventListener('DOMContentLoaded', () => {
-    const btnReset = document.getElementById('btnResetHistoryFilter');
-    if (btnReset) {
-        btnReset.addEventListener('click', () => {
-            currentHistoryData = []; // Kosongkan filter
-            btnReset.style.display = 'none';
-            updateHistoryTable(currentAllData);
-            setText('historyCount', `(${currentAllData.length} entri)`);
-        });
-    }
-});
 
 window.APP = APP;
 window.initMap = initMap;
