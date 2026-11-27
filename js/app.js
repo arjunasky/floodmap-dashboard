@@ -399,21 +399,26 @@ function haversine(lat1, lng1, lat2, lng2) {
 // FUNGSI FILTER PENCARIAN RIWAYAT GENANGAN
 // ============================================================
 function applyHistoryFilter() {
-    const search = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
+    const rawSearch = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
     const filterStatus = document.getElementById('historyFilterStatus')?.value || 'all';
+
+    // 🔧 Pisahkan kata kunci berdasarkan koma (jika ada lebih dari 1 segmen)
+    const searchTerms = rawSearch.split(',').map(t => t.trim()).filter(t => t !== '');
 
     const filtered = currentAllData.filter(d => {
         if (filterStatus !== 'all' && (d.status || '').toLowerCase() !== filterStatus) return false;
-        if (search) {
+        
+        if (searchTerms.length > 0) {
             const text = `${d.segment_id} ${d.location} ${d.latitude} ${d.longitude}`.toLowerCase();
-            if (!text.includes(search)) return false;
+            // 🔧 Cek apakah SALAH SATU dari ID segmen cocok dengan data
+            const matchesAnyTerm = searchTerms.some(term => text.includes(term));
+            if (!matchesAnyTerm) return false;
         }
         return true;
     });
 
     updateHistoryTable(filtered);
 }
-
 // ============================================================
 // HANDLER SEARCH BAR RIWAYAT
 // ============================================================
@@ -1007,21 +1012,18 @@ window.hapusEventJalan = function(key) {
     }
 };
 
-// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA (Arahkan ke Search Bar)
+/// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA
 window.openDetailLogs = function(segmentId) {
     if (!segmentId) return;
-    
-    // Ambil ID segmen pertama jika ada koma
-    const firstId = segmentId.split(',')[0].trim();
     
     // Pindah ke halaman Riwayat
     const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click(); 
     
-    // Isi kotak pencarian secara otomatis
+    // Isi kotak pencarian dengan seluruh ID segmen (misal: "seg_A, seg_B")
     const searchInput = document.getElementById('historySearch');
     if (searchInput) {
-        searchInput.value = firstId;
+        searchInput.value = segmentId; 
         applyHistoryFilter();
     }
 };
