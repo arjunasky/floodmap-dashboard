@@ -209,33 +209,53 @@
         </section>
 
         <!-- PAGE HISTORY -->
+                <!-- PAGE HISTORY -->
         <section class="page-content" id="page-history">
             <div class="panel">
-                <div class="panel-header"><i class="ti ti-database"></i> Semua Riwayat <span class="panel-sub" id="historyCount">(0 entri)</span>
-                <!-- 🔧 TAMBAHKAN TOMBOL INI -->
-        <button class="btn outline" id="btnResetHistoryFilter" style="display:none; margin-left:auto; padding:4px 10px; font-size:11px;">
-            <i class="ti ti-x"></i> Hapus Filter
-        </button>
-    </div>
-                <div class="panel-body table-wrap" style="max-height:600px; overflow-y:auto;">
-                    <table>
-                        <thead>
-            <tr>
-                <th>#</th>
-                <th>Waktu</th>
-                <th>Lokasi</th>
-                <th>Depth</th>
-                <th>Status</th>
-                <th>IMU Z</th>
-                <th>IMU Mag</th>
-                <th>Pitch</th>
-                <th>Roll</th>
-                <th>Sat</th>
-                <th>Segment</th>
-            </tr>
-        </thead>
-                        <tbody id="historyTableBody"><tr><td colspan="11" class="empty">Tidak ada riwayat</td></tr></tbody>
-                    </table>
+                <div class="panel-header">
+                    <i class="ti ti-database"></i> Riwayat Genangan
+                    <span class="panel-sub" id="historyCount">(0 entri)</span>
+                </div>
+                <div class="panel-body">
+                    <!-- 🔧 SEARCH BAR & FILTER -->
+                    <div class="action-bar-compact" style="background:#f8fafc;">
+                        <input type="text" id="historySearch" placeholder="🔍 Cari ID Segmen / Lokasi..." 
+                               class="setting-input" style="flex:1; min-width:180px; padding:6px 12px; font-size:12px;" />
+                        
+                        <select id="historyFilterStatus" class="setting-input" style="width:130px; padding:6px 12px; font-size:12px;">
+                            <option value="all">Semua Status</option>
+                            <option value="aman">Aman</option>
+                            <option value="siaga">Siaga</option>
+                            <option value="bahaya">Bahaya</option>
+                        </select>
+
+                        <button class="btn outline" id="btnResetHistoryFilter" style="padding:6px 12px; font-size:12px;">
+                            <i class="ti ti-refresh"></i> Reset
+                        </button>
+                    </div>
+
+                    <div class="table-wrap" style="max-height:600px; overflow-y:auto;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Waktu</th>
+                                    <th>Lokasi</th>
+                                    <th>Segment</th>
+                                    <th>Depth</th>
+                                    <th>Status</th>
+                                    <th>IMU Z</th>
+                                    <th>IMU Mag</th>
+                                    <th>Pitch</th>
+                                    <th>Roll</th>
+                                    <th>Sat</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody">
+                                <tr><td colspan="11" class="empty">Tidak ada riwayat</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </section>

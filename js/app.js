@@ -1,5 +1,5 @@
 // ============================================================
-// APP.JS — Main Application Logic (FIXED FILTER & RACE CONDITION)
+// APP.JS — Main Application Logic (FINAL v25 - Search Bar Filter)
 // ============================================================
 
 const APP = {
@@ -20,11 +20,8 @@ let currentAllData = [];
 let currentVehicleData = [];
 let currentFloodData = [];
 let currentOffRoadData = [];
-let currentFloodSegments = [];   // 1 segment = 1 titik flood
+let currentFloodSegments = [];   
 let currentEvents = {};
-
-// 🔧 Variabel untuk menyimpan status filter di Riwayat Genangan
-let currentHistoryData = null; // null = tampil semua, Array = tampil hasil filter
 
 // Sensor Logs
 let currentLogsData = [];
@@ -38,26 +35,6 @@ const DEVICE_TIMEOUT_MS  = 20000;
 
 // Firebase connection
 let firebaseConnected = true;
-
-// ============================================================
-// 🔧 FUNGSI PUSAT UNTUK MERENDER RIWAYAT (ANTI-TIMPA)
-// ============================================================
-function renderHistoryTable() {
-    // Jika currentHistoryData null, tampilkan semua. Jika ada isinya, tampilkan filter.
-    const dataToRender = currentHistoryData !== null ? currentHistoryData : currentAllData;
-    updateHistoryTable(dataToRender);
-
-    const btnReset = document.getElementById('btnResetHistoryFilter');
-    const countEl = document.getElementById('historyCount');
-
-    if (currentHistoryData !== null) {
-        if (btnReset) btnReset.style.display = 'block';
-        if (countEl) countEl.textContent = `(${currentHistoryData.length} entri - Terfilter)`;
-    } else {
-        if (btnReset) btnReset.style.display = 'none';
-        if (countEl) countEl.textContent = `(${currentAllData.length} entri)`;
-    }
-}
 
 // ============================================================
 // INIT
@@ -79,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupAdminPanel();
     setupLegendToggle();
     setupSensorLogsHandlers();
+    setupHistoryHandlers(); // 🔧 Inisialisasi Search Bar Riwayat
 
     // ============================================================
     // LISTENER: FLOOD POINTS
@@ -137,8 +115,8 @@ document.addEventListener('DOMContentLoaded', () => {
             segmentCount: currentFloodSegments.length 
         });
         
-        // 🔧 GUNAKAN FUNGSI PUSAT (Jangan panggil updateHistoryTable langsung)
-        renderHistoryTable(); 
+        // 🔧 APPLY FILTER RIWAYAT (jika sedang di halaman history, akan otomatis terupdate)
+        applyHistoryFilter(); 
         
         updateNotif(currentAllData);
         updateCharts(currentFloodData);
@@ -157,8 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     filterTable: true, 
                     segmentCount: currentFloodSegments.length 
                 });
-                // 🔧 GUNAKAN FUNGSI PUSAT
-                renderHistoryTable();
+                applyHistoryFilter();
             });
         }
     });
@@ -418,7 +395,53 @@ function haversine(lat1, lng1, lat2, lng2) {
     return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// ============================================================
+// FUNGSI FILTER PENCARIAN RIWAYAT GENANGAN
+// ============================================================
+function applyHistoryFilter() {
+    const search = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
+    const filterStatus = document.getElementById('historyFilterStatus')?.value || 'all';
+
+    const filtered = currentAllData.filter(d => {
+        if (filterStatus !== 'all' && (d.status || '').toLowerCase() !== filterStatus) return false;
+        if (search) {
+            const text = `${d.segment_id} ${d.location} ${d.latitude} ${d.longitude}`.toLowerCase();
+            if (!text.includes(search)) return false;
+        }
+        return true;
+    });
+
+    updateHistoryTable(filtered);
+}
+
+// ============================================================
+// HANDLER SEARCH BAR RIWAYAT
+// ============================================================
+function setupHistoryHandlers() {
+    const searchInput = document.getElementById('historySearch');
+    if (searchInput) {
+        searchInput.addEventListener('input', () => {
+            clearTimeout(window._historySearchTimer);
+            window._historySearchTimer = setTimeout(applyHistoryFilter, 300);
+        });
+    }
+
+    const filterStatus = document.getElementById('historyFilterStatus');
+    if (filterStatus) filterStatus.addEventListener('change', applyHistoryFilter);
+
+    const btnReset = document.getElementById('btnResetHistoryFilter');
+    if (btnReset) {
+        btnReset.addEventListener('click', () => {
+            if (searchInput) searchInput.value = '';
+            if (filterStatus) filterStatus.value = 'all';
+            applyHistoryFilter();
+        });
+    }
+}
+
+// ============================================================
 // (SISA KODE APP.JS DI BAWAH INI TETAP SAMA PERSIS SEPERTI ASLINYA)
+// ============================================================
 function clearSensorReadout() {
     const depthEl = document.getElementById('currentDepth');
     if (depthEl) {
@@ -755,9 +778,8 @@ function setupNavigation() {
                 applyLogsFilter();
                 updateLogsStats();
             }
-            // 🔧 GUNAKAN FUNGSI PUSAT
             if (page === 'history') {
-                renderHistoryTable();
+                applyHistoryFilter();
             }
         });
     });
@@ -985,56 +1007,24 @@ window.hapusEventJalan = function(key) {
     }
 };
 
-// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA
+// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA (Arahkan ke Search Bar)
 window.openDetailLogs = function(segmentId) {
     if (!segmentId) return;
-    const idList = segmentId.split(',').map(id => id.trim());
     
-    let dataFromFlood = currentAllData.filter(d => 
-        d.segment_id && idList.some(id => String(d.segment_id).includes(id)) && parseFloat(d.depth) >= 3
-    );
-
-    const logsArray = Object.values(currentLogsData || {});
-    let dataFromLogs = logsArray.filter(log => 
-        log.segment_id && idList.some(id => String(log.segment_id).includes(id)) && parseFloat(log.depth) >= 3
-    ).map(log => ({
-        ...log,
-        depth: parseFloat(log.depth) || 0,
-        timestamp: parseFloat(log.timestamp) || 0,
-        imuZ: parseFloat(log.imuZ) || 0,
-        imuMag: parseFloat(log.imuMag) || 0,
-        pitch: parseFloat(log.pitch) || 0,
-        roll: parseFloat(log.roll) || 0
-    }));
-
-    const combinedMap = new Map();
-    [...dataFromFlood, ...dataFromLogs].forEach(item => {
-        if (item.timestamp && !combinedMap.has(item.timestamp)) {
-            combinedMap.set(item.timestamp, item);
-        }
-    });
+    // Ambil ID segmen pertama jika ada koma
+    const firstId = segmentId.split(',')[0].trim();
     
-    // Set data filter
-    currentHistoryData = Array.from(combinedMap.values());
-    
-    // Pindah halaman
+    // Pindah ke halaman Riwayat
     const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click(); 
     
-    // Paksa render
-    renderHistoryTable();
-};
-
-// 🔧 FUNGSI UNTUK TOMBOL HAPUS FILTER
-document.addEventListener('DOMContentLoaded', () => {
-    const btnReset = document.getElementById('btnResetHistoryFilter');
-    if (btnReset) {
-        btnReset.addEventListener('click', () => {
-            currentHistoryData = null; // Reset ke null agar kembali ke semua data
-            renderHistoryTable();
-        });
+    // Isi kotak pencarian secara otomatis
+    const searchInput = document.getElementById('historySearch');
+    if (searchInput) {
+        searchInput.value = firstId;
+        applyHistoryFilter();
     }
-});
+};
 
 window.APP = APP;
 window.initMap = initMap;

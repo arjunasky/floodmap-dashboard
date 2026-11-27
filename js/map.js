@@ -353,7 +353,7 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
             ? formatDateTime(seg.firstTimestamp) 
             : new Date(seg.firstTimestamp).toLocaleString('id-ID');
 
-         marker.bindPopup(`
+                 marker.bindPopup(`
             <div style="font-family:Inter; font-size:12px; min-width:240px;">
                 <div style="background:${color}; color:white; padding:6px 10px; border-radius:6px; font-weight:bold; margin-bottom:8px; text-align:center; font-size:13px;">
                     📍 STATUS: ${cat.toUpperCase()}
@@ -363,7 +363,11 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
                         <td style="padding:6px 0; color:#64748b;">Waktu Terdeteksi</td>
                         <td style="font-weight:bold; color:#0f172a; text-align:right;">${waktuTerdeteksi}</td>
                     </tr>
-                    <!-- 🔧 TAMBAHAN: JUMLAH PEMBACAAN -->
+                    <!-- 🔧 TAMBAHAN: ID SEGMEN -->
+                    <tr style="border-bottom:1px dashed #eee;">
+                        <td style="padding:6px 0; color:#64748b;">ID Segmen</td>
+                        <td style="font-weight:bold; font-family:monospace; text-align:right; font-size:11px;">${sid}</td>
+                    </tr>
                     <tr style="border-bottom:1px dashed #eee;">
                         <td style="padding:6px 0; color:#64748b;">Jumlah Pembacaan</td>
                         <td style="font-weight:bold; text-align:right;">${seg.pointCount || 1} kali</td>
@@ -390,9 +394,8 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
                     </tr>
                 </table>
                 
-                <!-- 🔧 TOMBOL MENUJU SENSOR LOGS -->
                 <button onclick="window.openDetailLogs('${sid}')" style="width:100%; margin-top:12px; padding:8px; background:#3b82f6; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold; font-family:inherit; font-size:12px; display:flex; justify-content:center; align-items:center; gap:6px;">
-                    <i class="ti ti-list-search"></i> Lihat Detail Sensor
+                    <i class="ti ti-list-search"></i> Cari di Riwayat
                 </button>
             </div>
         `);

@@ -183,7 +183,7 @@ function updateHistoryTable(dataArray) {
     if (!tbody) return;
 
     if (!dataArray || dataArray.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="11" class="empty">Tidak ada riwayat</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="empty">Tidak ada riwayat genangan</td></tr>';
         setText('historyCount', '(0 entri)');
         return;
     }
@@ -198,12 +198,13 @@ function updateHistoryTable(dataArray) {
         const imuMag = parseFloat(d.imuMag) || 0;
         const pitch = parseFloat(d.pitch) || 0;
         const roll = parseFloat(d.roll) || 0;
-        const segment = (d.segment_id || '-').substring(0, 12);
+        const segment = (d.segment_id || '-');
 
         return `<tr>
             <td>${i+1}</td>
             <td style="white-space:nowrap;">${formatDateTime(d.timestamp)}</td>
             <td>${loc}</td>
+            <td style="font-size:10px;">${segment}</td>
             <td><strong>${depth.toFixed(1)}</strong></td>
             <td><span class="status-badge ${st.cls}">${st.label}</span></td>
             <td>${imuZ.toFixed(2)}</td>
@@ -211,7 +212,6 @@ function updateHistoryTable(dataArray) {
             <td>${pitch.toFixed(1)}°</td>
             <td>${roll.toFixed(1)}°</td>
             <td>${d.satellites || 0}</td>
-            <td style="font-size:10px;">${segment}</td>
         </tr>`;
     }).join('');
 
