@@ -17,7 +17,7 @@ function formatTime(ts) {
 }
 
 function formatDateTime(ts) {
-    if (!ts) return '--';
+    if (!ts) return '--/--/---- --:--:--';
     
     const d = new Date(parseFloat(ts));
     const options = {
@@ -30,7 +30,15 @@ function formatDateTime(ts) {
         second: '2-digit',
         hour12: false
     };
-    return new Intl.DateTimeFormat('id-ID', options).format(d);
+    
+    // Menghasilkan format: 22/06/2026, 20.47.32
+    let str = new Intl.DateTimeFormat('id-ID', options).format(d);
+    
+    // Menghapus koma dan mengganti titik pada jam menjadi titik dua
+    str = str.replace(',', ''); 
+    str = str.replace(/\./g, ':');
+    
+    return str; // Hasil akhir: 22/06/2026 20:47:32
 }
 
 function getStatusLabel(status) {
@@ -158,7 +166,7 @@ function updateFloodSegmentsTable(segments) {
 
         return `<tr>
             <td>${i + 1}</td>
-            <td>${formatTime(seg.lastTimestamp)}</td>
+            <td>${formatDateTime(seg.lastTimestamp)}</td>
             <td>${loc}</td>
             <td><strong>${seg.avgDepth}</strong> cm</td>
             <td><span class="status-badge ${st.cls}">${st.label}</span></td>
@@ -187,7 +195,7 @@ function updateHistoryTable(dataArray) {
         const loc = getLocationName(d);
         return `<tr>
             <td>${i+1}</td>
-            <td>${formatTime(d.timestamp)}</td>
+            <td>${formatDateTime(d.timestamp)}</td>
             <td>${loc}</td>
             <td>${d.depth}</td>
             <td><span class="status-badge ${st.cls}">${st.label}</span></td>

@@ -543,7 +543,7 @@ function renderLogsTable() {
 
         return `<tr>
             <td>${i + 1}</td>
-            <td style="white-space:nowrap;">${formatTime(log.timestamp)}</td>
+            <td style="white-space:nowrap;">${formatDateTime(log.timestamp)}</td>
             <td><strong>${depth.toFixed(1)}</strong></td>
             <td><span class="status-badge ${st.cls}">${st.label}</span></td>
             <td>${raw.toFixed(1)}</td>
@@ -883,7 +883,7 @@ function updateEventsTable(events) {
         const cls = isPothole ? 'bahaya' : 'siaga';
         return `<tr>
             <td>${i+1}</td>
-            <td>${formatTime(e.timestamp)}</td>
+            <td>${formatDateTime(e.timestamp)}</td>
             <td><span class="status-badge ${cls}">${emoji} ${label}</span></td>
             <td>${(parseFloat(e.magnitude_g) || 0).toFixed(2)} g</td>
             <td>${(parseFloat(e.z_axis_g) || 0).toFixed(2)} g</td>
