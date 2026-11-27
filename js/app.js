@@ -970,10 +970,27 @@ window.openDetailLogs = function(segmentId) {
     // 2. Ambil ID segmen pertama (jika ada gabungan koma)
     const firstId = segmentId.split(',')[0].trim();
 
-    // 3. Filter currentAllData hanya untuk segmen tersebut dan depth >= 3cm
-    const filteredData = currentAllData.filter(d => 
+    // 3. Coba cari di currentAllData (data mentah flood_points)
+    let filteredData = currentAllData.filter(d => 
         d.segment_id && d.segment_id.includes(firstId) && d.depth >= 3
     );
+
+    // 🔧 JIKA HASILNYA KURANG DARI 2, AMBIL DARI SENSOR LOGS (lebih lengkap)
+    if (filteredData.length <= 1) {
+        const logsArray = Object.values(currentLogsData || {});
+        filteredData = logsArray.filter(log => 
+            log.segment_id && log.segment_id.includes(firstId) && parseFloat(log.depth) >= 3
+        ).map(log => ({
+            ...log,
+            // Pastikan tipe data sesuai
+            depth: parseFloat(log.depth) || 0,
+            timestamp: parseFloat(log.timestamp) || 0,
+            imuZ: parseFloat(log.imuZ) || 0,
+            imuMag: parseFloat(log.imuMag) || 0,
+            pitch: parseFloat(log.pitch) || 0,
+            roll: parseFloat(log.roll) || 0
+        }));
+    }
 
     // 4. Tampilkan ke tabel Riwayat Genangan
     setTimeout(() => {
