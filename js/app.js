@@ -23,6 +23,7 @@ let currentFloodData = [];
 let currentOffRoadData = [];
 let currentFloodSegments = [];   // 🔧 1 segment = 1 titik flood
 let currentEvents = {};
+let currentHistoryData = [];
 
 // Sensor Logs
 let currentLogsData = [];
@@ -731,8 +732,9 @@ function setupNavigation() {
                 applyLogsFilter();
                 updateLogsStats();
             }
-             if (page === 'history') {
-                updateHistoryTable(currentAllData.filter(p => p.depth >= 3)); 
+                       if (page === 'history') {
+                // Tampilkan data yang tersimpan (bisa semua, bisa hasil filter)
+                updateHistoryTable(currentHistoryData.length > 0 ? currentHistoryData : currentAllData);
             }
         });
     });
@@ -961,28 +963,21 @@ window.hapusEventJalan = function(key) {
 };
 
 // 🔧 FUNGSI UNTUK TOMBOL "LIHAT DETAIL SENSOR" DI PETA
-// 🔧 FUNGSI UNTUK TOMBOL "LIHAT DETAIL SENSOR" DI PETA
 window.openDetailLogs = function(segmentId) {
-    // 1. Pindah ke halaman Riwayat Genangan
-    const navLink = document.querySelector('.nav-link[data-page="history"]');
-    if (navLink) navLink.click();
-
-    // 2. Ambil ID segmen pertama (jika ada gabungan koma)
     const firstId = segmentId.split(',')[0].trim();
-
-    // 3. Coba cari di currentAllData (data mentah flood_points)
+    
+    // 1. Siapkan data filter
     let filteredData = currentAllData.filter(d => 
         d.segment_id && d.segment_id.includes(firstId) && d.depth >= 3
     );
 
-    // 🔧 JIKA HASILNYA KURANG DARI 2, AMBIL DARI SENSOR LOGS (lebih lengkap)
+    // 2. Jika datanya sedikit, ambil dari Sensor Logs (lebih lengkap)
     if (filteredData.length <= 1) {
         const logsArray = Object.values(currentLogsData || {});
         filteredData = logsArray.filter(log => 
             log.segment_id && log.segment_id.includes(firstId) && parseFloat(log.depth) >= 3
         ).map(log => ({
             ...log,
-            // Pastikan tipe data sesuai
             depth: parseFloat(log.depth) || 0,
             timestamp: parseFloat(log.timestamp) || 0,
             imuZ: parseFloat(log.imuZ) || 0,
@@ -992,14 +987,37 @@ window.openDetailLogs = function(segmentId) {
         }));
     }
 
-    // 4. Tampilkan ke tabel Riwayat Genangan
+    // 3. Simpan ke variabel global
+    currentHistoryData = filteredData;
+    
+    // 4. Pindah halaman
+    const navLink = document.querySelector('.nav-link[data-page="history"]');
+    if (navLink) navLink.click(); 
+    
+    // 5. Render tabel secara manual setelah pindah
     setTimeout(() => {
-        updateHistoryTable(filteredData);
-        // Ubah teks counter agar menandakan ini adalah data terfilter
+        updateHistoryTable(currentHistoryData);
+        
         const countEl = document.getElementById('historyCount');
-        if (countEl) countEl.textContent = `(${filteredData.length} entri - Segmen: ${firstId})`;
-    }, 150);
+        if (countEl) countEl.textContent = `(${currentHistoryData.length} entri - Segmen: ${firstId})`;
+        
+        const btnReset = document.getElementById('btnResetHistoryFilter');
+        if (btnReset) btnReset.style.display = 'block';
+    }, 50);
 };
+
+// 🔧 FUNGSI UNTUK TOMBOL "HAPUS FILTER"
+document.addEventListener('DOMContentLoaded', () => {
+    const btnReset = document.getElementById('btnResetHistoryFilter');
+    if (btnReset) {
+        btnReset.addEventListener('click', () => {
+            currentHistoryData = []; // Kosongkan filter
+            btnReset.style.display = 'none';
+            updateHistoryTable(currentAllData);
+            setText('historyCount', `(${currentAllData.length} entri)`);
+        });
+    }
+});
 
 window.APP = APP;
 window.initMap = initMap;
