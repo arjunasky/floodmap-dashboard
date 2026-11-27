@@ -1,5 +1,6 @@
 // ============================================================
-// APP.JS — Main Application Logic (FINAL v25 - Search Bar Filter)
+// APP.JS — Main Application Logic
+// FloodMap Makassar — 1 Segment = 1 Titik Flood
 // ============================================================
 
 const APP = {
@@ -56,7 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupAdminPanel();
     setupLegendToggle();
     setupSensorLogsHandlers();
-    setupHistoryHandlers(); // 🔧 Inisialisasi Search Bar Riwayat
+    setupHistoryHandlers();
 
     // ============================================================
     // LISTENER: FLOOD POINTS
@@ -88,7 +89,6 @@ document.addEventListener('DOMContentLoaded', () => {
         currentAllData = allData;
         currentVehicleData = allData.filter(p => p.source === 'gps');
 
-        // FILTER: HANYA depth >= 3 cm
         const withFlood = allData.filter(p =>
             p.source === 'gps' &&
             p.depth >= DRY_THRESHOLD &&
@@ -105,7 +105,6 @@ document.addEventListener('DOMContentLoaded', () => {
             currentOffRoadData = [];
         }
 
-        // GROUP SEGMENT — 1 segment = 1 titik flood
         currentFloodSegments = groupFloodSegments(currentFloodData);
 
         console.log(`📊 GPS: ${currentVehicleData.length} | Raw: ${currentFloodData.length} | Segmen: ${currentFloodSegments.length}`);
@@ -115,7 +114,6 @@ document.addEventListener('DOMContentLoaded', () => {
             segmentCount: currentFloodSegments.length 
         });
         
-        // 🔧 APPLY FILTER RIWAYAT (jika sedang di halaman history, akan otomatis terupdate)
         applyHistoryFilter(); 
         
         updateNotif(currentAllData);
@@ -160,7 +158,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const status = (reading.status || 'aman').toLowerCase();
         const source = reading.source || 'fallback';
 
-        // AUTO DELETE (DETEKSI SURUT)
         if (depth < DRY_THRESHOLD && lat !== 0 && lng !== 0 && source === 'gps' && sats >= 4) {
             if (currentFloodSegments && currentFloodSegments.length > 0) {
                 currentFloodSegments.forEach(seg => {
@@ -328,58 +325,65 @@ document.addEventListener('DOMContentLoaded', () => {
 function groupFloodSegments(floodData) {
     if (!floodData || floodData.length === 0) return [];
 
-    const clusters = [];
+    const clusters = {};
+    
     floodData.forEach(p => {
-        let matchedCluster = null;
-        for (const c of clusters) {
-            if (haversine(p.latitude, p.longitude, c.centerLat, c.centerLng) <= 40.0) { 
-                matchedCluster = c; 
-                break; 
-            }
+        const sid = p.segment_id || 'unknown';
+        
+        if (!clusters[sid]) {
+            clusters[sid] = {
+                segment_id: sid,
+                points: [],
+                sumDepth: 0, 
+                maxDepth: 0,
+                minLat: p.latitude, maxLat: p.latitude, 
+                minLng: p.longitude, maxLng: p.longitude,
+                firstTimestamp: p.timestamp, lastTimestamp: p.timestamp, 
+                source: p.source
+            };
         }
-        if (matchedCluster) {
-            matchedCluster.points.push(p);
-            matchedCluster.sumDepth += p.depth || 0;
-            if (p.depth > matchedCluster.maxDepth) matchedCluster.maxDepth = p.depth;
-            matchedCluster.minLat = Math.min(matchedCluster.minLat, p.latitude); 
-            matchedCluster.maxLat = Math.max(matchedCluster.maxLat, p.latitude);
-            matchedCluster.minLng = Math.min(matchedCluster.minLng, p.longitude); 
-            matchedCluster.maxLng = Math.max(matchedCluster.maxLng, p.longitude);
-            matchedCluster.firstTimestamp = Math.min(matchedCluster.firstTimestamp, p.timestamp); 
-            matchedCluster.lastTimestamp = Math.max(matchedCluster.lastTimestamp, p.timestamp);
-            matchedCluster.centerLat = (matchedCluster.minLat + matchedCluster.maxLat) / 2;
-            matchedCluster.centerLng = (matchedCluster.minLng + matchedCluster.maxLng) / 2;
-            matchedCluster.segment_ids.add(p.segment_id || 'unknown');
-        } else {
-            clusters.push({
-                segment_ids: new Set([p.segment_id || 'unknown']), 
-                points: [p],
-                minLat: p.latitude, maxLat: p.latitude, minLng: p.longitude, maxLng: p.longitude,
-                centerLat: p.latitude, centerLng: p.longitude, sumDepth: p.depth || 0, maxDepth: p.depth || 0,
-                firstTimestamp: p.timestamp, lastTimestamp: p.timestamp, source: p.source
-            });
-        }
+        
+        const c = clusters[sid];
+        c.points.push(p);
+        c.sumDepth += p.depth || 0;
+        if (p.depth > c.maxDepth) c.maxDepth = p.depth;
+        
+        c.minLat = Math.min(c.minLat, p.latitude); 
+        c.maxLat = Math.max(c.maxLat, p.latitude);
+        c.minLng = Math.min(c.minLng, p.longitude); 
+        c.maxLng = Math.max(c.maxLng, p.longitude);
+        
+        c.firstTimestamp = Math.min(c.firstTimestamp, p.timestamp); 
+        c.lastTimestamp = Math.max(c.lastTimestamp, p.timestamp);
     });
 
-    return clusters.map(g => {
+    return Object.values(clusters).map(g => {
         const avgDepth = g.sumDepth / g.points.length;
         const category = avgDepth < 10 ? 'aman' : avgDepth < 20 ? 'siaga' : 'bahaya';
+        
+        const centerLat = (g.minLat + g.maxLat) / 2;
+        const centerLng = (g.minLng + g.maxLng) / 2;
+
         let lengthM = 0; 
         const sortedPoints = g.points.sort((a, b) => a.timestamp - b.timestamp);
         for (let i = 1; i < sortedPoints.length; i++) {
             lengthM += haversine(sortedPoints[i-1].latitude, sortedPoints[i-1].longitude, sortedPoints[i].latitude, sortedPoints[i].longitude);
         }
+        
         return {
-            segment_id: Array.from(g.segment_ids).join(', '), 
+            segment_id: g.segment_id, 
             pointCount: g.points.length,
             avgDepth: Math.round(avgDepth * 10) / 10, 
             maxDepth: Math.round(g.maxDepth * 10) / 10, 
             category: category,
-            centerLat: g.centerLat, centerLng: g.centerLng, 
-            firstTimestamp: g.firstTimestamp, lastTimestamp: g.lastTimestamp,
+            centerLat: centerLat, 
+            centerLng: centerLng, 
+            firstTimestamp: g.firstTimestamp, 
+            lastTimestamp: g.lastTimestamp,
             durationSec: Math.round((g.lastTimestamp - g.firstTimestamp) / 1000), 
             lengthM: Math.round(lengthM * 10) / 10,
-            source: g.source, points: sortedPoints
+            source: g.source, 
+            points: sortedPoints
         };
     }).sort((a, b) => b.lastTimestamp - a.lastTimestamp);
 }
@@ -402,15 +406,31 @@ function applyHistoryFilter() {
     const rawSearch = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
     const filterStatus = document.getElementById('historyFilterStatus')?.value || 'all';
 
-    // 🔧 Pisahkan kata kunci berdasarkan koma (jika ada lebih dari 1 segmen)
     const searchTerms = rawSearch.split(',').map(t => t.trim()).filter(t => t !== '');
 
-    const filtered = currentAllData.filter(d => {
+    const logsArray = Object.values(currentLogsData || {}).map(log => ({
+        ...log,
+        depth: parseFloat(log.depth) || 0,
+        timestamp: parseFloat(log.timestamp) || 0,
+        imuZ: parseFloat(log.imuZ) || 0,
+        imuMag: parseFloat(log.imuMag) || 0,
+        pitch: parseFloat(log.pitch) || 0,
+        roll: parseFloat(log.roll) || 0
+    }));
+
+    const combinedMap = new Map();
+    [...currentAllData, ...logsArray].forEach(item => {
+        if (item.timestamp) {
+            combinedMap.set(item.timestamp, item);
+        }
+    });
+    const combinedData = Array.from(combinedMap.values());
+
+    const filtered = combinedData.filter(d => {
         if (filterStatus !== 'all' && (d.status || '').toLowerCase() !== filterStatus) return false;
         
         if (searchTerms.length > 0) {
-            const text = `${d.segment_id} ${d.location} ${d.latitude} ${d.longitude}`.toLowerCase();
-            // 🔧 Cek apakah SALAH SATU dari ID segmen cocok dengan data
+            const text = `${d.segment_id || ''} ${d.location || ''} ${d.latitude || ''} ${d.longitude || ''}`.toLowerCase();
             const matchesAnyTerm = searchTerms.some(term => text.includes(term));
             if (!matchesAnyTerm) return false;
         }
@@ -419,6 +439,7 @@ function applyHistoryFilter() {
 
     updateHistoryTable(filtered);
 }
+
 // ============================================================
 // HANDLER SEARCH BAR RIWAYAT
 // ============================================================
@@ -445,7 +466,7 @@ function setupHistoryHandlers() {
 }
 
 // ============================================================
-// (SISA KODE APP.JS DI BAWAH INI TETAP SAMA PERSIS SEPERTI ASLINYA)
+// SISA FUNGSI UI LAINNYA (TETAP LENGKAP)
 // ============================================================
 function clearSensorReadout() {
     const depthEl = document.getElementById('currentDepth');
@@ -742,9 +763,7 @@ function setupNavigation() {
         if (sidebar) sidebar.classList.remove('open');
         if (overlay) overlay.classList.remove('active');
         document.body.classList.remove('sidebar-open');
-        setTimeout(() => {
-            if (typeof map !== 'undefined' && map) map.invalidateSize();
-        }, 350);
+        setTimeout(() => { if (typeof map !== 'undefined' && map) map.invalidateSize(); }, 350);
     }
 
     if (menuToggle) {
@@ -1012,15 +1031,11 @@ window.hapusEventJalan = function(key) {
     }
 };
 
-/// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA
+// 🔧 FUNGSI TOMBOL LIHAT DETAIL DARI PETA
 window.openDetailLogs = function(segmentId) {
     if (!segmentId) return;
-    
-    // Pindah ke halaman Riwayat
     const navLink = document.querySelector('.nav-link[data-page="history"]');
     if (navLink) navLink.click(); 
-    
-    // Isi kotak pencarian dengan seluruh ID segmen (misal: "seg_A, seg_B")
     const searchInput = document.getElementById('historySearch');
     if (searchInput) {
         searchInput.value = segmentId; 
