@@ -17,6 +17,16 @@
     "system_status": {
       ".read": true,
       ".write": true
+    },
+    "sensor_logs": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["timestamp", "status", "source"]
+    },
+    "gps_track": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["timestamp"]
     }
   }
 }
