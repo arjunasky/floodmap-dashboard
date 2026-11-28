@@ -313,6 +313,7 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
     const segmentMarkers = {};
     
     // 🔧 LOOPING LANGSUNG DARI DATA CLUSTER YANG SUDAH JADI
+    const markerDebugRows = [];
     for (const seg of segmentsData) {
         const sid = seg.segment_id;
         const avgDepth = seg.avgDepth;
@@ -329,14 +330,22 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
         const finalLng = snapped.lng; 
         const gpsError = snapped.distance;
 
-        if (cat === 'aman') {
-    console.log('MARKER AMAN:', {
-        segment_id: sid,
-        avgDepth: avgDepth,
-        latitude: finalLat,
-        longitude: finalLng
-    });
-}
+        const pixel = map.latLngToLayerPoint(
+    L.latLng(finalLat, finalLng)
+);
+
+markerDebugRows.push({
+    id: sid,
+    kategori: cat,
+    kedalaman: avgDepth,
+    latitude: finalLat,
+    longitude: finalLng,
+    posisiX: Math.round(pixel.x),
+    posisiY: Math.round(pixel.y),
+    terlihat: map.getBounds().contains(
+        L.latLng(finalLat, finalLng)
+    )
+});
 
         let lengthM = seg.lengthM || 0;
 
@@ -428,6 +437,38 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
     }
 
     // 🔧 Hitung jumlah Pin yang tampil, bukan data mentah
+    console.log("=== PEMERIKSAAN MARKER GENANGAN ===");
+
+console.table(markerDebugRows);
+
+const amanMarkers = markerDebugRows.filter(
+    m => m.kategori === 'aman'
+);
+
+console.log("Jumlah segmen Aman:", amanMarkers.length);
+
+for (let i = 0; i < markerDebugRows.length; i++) {
+    for (let j = i + 1; j < markerDebugRows.length; j++) {
+
+        const a = markerDebugRows[i];
+        const b = markerDebugRows[j];
+
+        const jarakPixel = Math.hypot(
+            a.posisiX - b.posisiX,
+            a.posisiY - b.posisiY
+        );
+
+        if (jarakPixel < 45) {
+            console.warn("POTENSI MARKER BERTUMPUK:", {
+                marker1: a.id,
+                kategori1: a.kategori,
+                marker2: b.id,
+                kategori2: b.kategori,
+                jarakPixel: jarakPixel.toFixed(1)
+            });
+        }
+    }
+}
     globalFloodCount = Object.keys(segmentMarkers).length;
     globalOffRoadCount = offRoadData.length;
     updateMapStats();
