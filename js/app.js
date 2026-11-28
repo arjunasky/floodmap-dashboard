@@ -322,78 +322,103 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+
 // ============================================================
-// GROUP FLOOD POINTS → SEGMENTS (1 segment = 1 titik flood)
+// GROUP FLOOD POINTS → SEGMENTS
+// 1 segment_id = 1 marker
+// Semua pembacaan dengan ID yang sama digabungkan
 // ============================================================
 function groupFloodSegments(floodData) {
     if (!floodData || floodData.length === 0) return [];
 
-    const clusters = [];
+    const groups = new Map();
+
     floodData.forEach(p => {
-        let matchedCluster = null;
-        for (const c of clusters) {
-            if (haversine(p.latitude, p.longitude, c.centerLat, c.centerLng) <= 40.0) { 
-                matchedCluster = c; 
-                break; 
-            }
+        const sid = String(p.segment_id || '').trim();
+
+        if (!sid) return;
+
+        let g = groups.get(sid);
+
+        if (!g) {
+            g = {
+                segment_id: sid,
+                points: [],
+                sumDepth: 0,
+                maxDepth: 0,
+                minLat: p.latitude,
+                maxLat: p.latitude,
+                minLng: p.longitude,
+                maxLng: p.longitude,
+                firstTimestamp: p.timestamp,
+                lastTimestamp: p.timestamp,
+                source: p.source
+            };
+
+            groups.set(sid, g);
         }
-        if (matchedCluster) {
-            matchedCluster.points.push(p);
-            matchedCluster.sumDepth += p.depth || 0;
-            if (p.depth > matchedCluster.maxDepth) matchedCluster.maxDepth = p.depth;
-            matchedCluster.minLat = Math.min(matchedCluster.minLat, p.latitude); 
-            matchedCluster.maxLat = Math.max(matchedCluster.maxLat, p.latitude);
-            matchedCluster.minLng = Math.min(matchedCluster.minLng, p.longitude); 
-            matchedCluster.maxLng = Math.max(matchedCluster.maxLng, p.longitude);
-            matchedCluster.firstTimestamp = Math.min(matchedCluster.firstTimestamp, p.timestamp); 
-            matchedCluster.lastTimestamp = Math.max(matchedCluster.lastTimestamp, p.timestamp);
-            matchedCluster.centerLat = (matchedCluster.minLat + matchedCluster.maxLat) / 2;
-            matchedCluster.centerLng = (matchedCluster.minLng + matchedCluster.maxLng) / 2;
-            matchedCluster.segment_ids.add(p.segment_id || 'unknown');
-        } else {
-            clusters.push({
-                segment_ids: new Set([p.segment_id || 'unknown']), 
-                points: [p],
-                minLat: p.latitude, maxLat: p.latitude, minLng: p.longitude, maxLng: p.longitude,
-                centerLat: p.latitude, centerLng: p.longitude, sumDepth: p.depth || 0, maxDepth: p.depth || 0,
-                firstTimestamp: p.timestamp, lastTimestamp: p.timestamp, source: p.source
-            });
-        }
+
+        const depth = Number(p.depth) || 0;
+
+        // Gabungkan seluruh pembacaan dengan segment_id sama
+        g.points.push(p);
+        g.sumDepth += depth;
+        g.maxDepth = Math.max(g.maxDepth, depth);
+
+        g.minLat = Math.min(g.minLat, p.latitude);
+        g.maxLat = Math.max(g.maxLat, p.latitude);
+        g.minLng = Math.min(g.minLng, p.longitude);
+        g.maxLng = Math.max(g.maxLng, p.longitude);
+
+        g.firstTimestamp = Math.min(g.firstTimestamp, p.timestamp);
+        g.lastTimestamp = Math.max(g.lastTimestamp, p.timestamp);
     });
 
-    return clusters.map(g => {
+    return Array.from(groups.values()).map(g => {
+        const sortedPoints = [...g.points].sort(
+            (a, b) => a.timestamp - b.timestamp
+        );
+
         const avgDepth = g.sumDepth / g.points.length;
-        const category = avgDepth < 10 ? 'aman' : avgDepth < 20 ? 'siaga' : 'bahaya';
-        let lengthM = 0; 
-        const sortedPoints = g.points.sort((a, b) => a.timestamp - b.timestamp);
+
+        const category =
+            avgDepth < 10 ? 'aman' :
+            avgDepth < 20 ? 'siaga' : 'bahaya';
+
+        let lengthM = 0;
+
         for (let i = 1; i < sortedPoints.length; i++) {
-            lengthM += haversine(sortedPoints[i-1].latitude, sortedPoints[i-1].longitude, sortedPoints[i].latitude, sortedPoints[i].longitude);
+            lengthM += haversine(
+                sortedPoints[i - 1].latitude,
+                sortedPoints[i - 1].longitude,
+                sortedPoints[i].latitude,
+                sortedPoints[i].longitude
+            );
         }
+
         return {
-            segment_id: Array.from(g.segment_ids).join(', '), 
+            segment_id: g.segment_id,
             pointCount: g.points.length,
-            avgDepth: Math.round(avgDepth * 10) / 10, 
-            maxDepth: Math.round(g.maxDepth * 10) / 10, 
+            avgDepth: Math.round(avgDepth * 10) / 10,
+            maxDepth: Math.round(g.maxDepth * 10) / 10,
             category: category,
-            centerLat: g.centerLat, centerLng: g.centerLng, 
-            firstTimestamp: g.firstTimestamp, lastTimestamp: g.lastTimestamp,
-            durationSec: Math.round((g.lastTimestamp - g.firstTimestamp) / 1000), 
+
+            centerLat: (g.minLat + g.maxLat) / 2,
+            centerLng: (g.minLng + g.maxLng) / 2,
+
+            firstTimestamp: g.firstTimestamp,
+            lastTimestamp: g.lastTimestamp,
+            durationSec: Math.round(
+                (g.lastTimestamp - g.firstTimestamp) / 1000
+            ),
+
             lengthM: Math.round(lengthM * 10) / 10,
-            source: g.source, points: sortedPoints
+            source: g.source,
+            points: sortedPoints
         };
     }).sort((a, b) => b.lastTimestamp - a.lastTimestamp);
 }
 
-function haversine(lat1, lng1, lat2, lng2) {
-    const R = 6371000;
-    const toRad = d => d * Math.PI / 180;
-    const dLat = toRad(lat2 - lat1);
-    const dLng = toRad(lng2 - lng1);
-    const a = Math.sin(dLat/2)**2 +
-              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-              Math.sin(dLng/2)**2;
-    return 2 * R * Math.asin(Math.sqrt(a));
-}
 
 // ============================================================
 // FUNGSI FILTER PENCARIAN RIWAYAT GENANGAN
