@@ -128,6 +128,10 @@
                 <label class="filter-check"><input type="checkbox" id="filterPothole" checked> <span>🕳️ Lubang</span></label>
                 <label class="filter-check"><input type="checkbox" id="filterBump" checked> <span>🚧 Polisi Tidur</span></label>
                 <label class="filter-check"><input type="checkbox" id="filterVehicle" checked> <span>Kendaraan</span></label>
+                <span class="filter-label"><i class="ti ti-calendar"></i> Tanggal:</span>
+                <select id="mapDayFilter" class="setting-input" style="width:auto; min-width:150px; padding:4px 10px; font-size:12px;" title="Tampilkan genangan pada tanggal pengambilan sampel tertentu">
+                    <option value="all">Semua tanggal</option>
+                </select>
                 <button class="btn-filter" id="btnFitBounds"><i class="ti ti-arrows-maximize"></i> Fit</button>
                 <button class="btn-filter" id="btnClearView"><i class="ti ti-refresh"></i> Reset</button>
             </div>
@@ -227,6 +231,10 @@
                             <option value="aman">Aman</option>
                             <option value="siaga">Siaga</option>
                             <option value="bahaya">Bahaya</option>
+                        </select>
+
+                        <select id="historyDayFilter" class="setting-input" style="width:170px; padding:6px 12px; font-size:12px;" title="Filter berdasarkan tanggal pengambilan sampel">
+                            <option value="all">Semua Tanggal</option>
                         </select>
 
                         <button class="btn outline" id="btnResetHistoryFilter" style="padding:6px 12px; font-size:12px;">

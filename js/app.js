@@ -20,8 +20,11 @@ let currentAllData = [];
 let currentVehicleData = [];
 let currentFloodData = [];
 let currentOffRoadData = [];
-let currentFloodSegments = [];   
+let currentFloodSegments = [];
 let currentEvents = {};
+
+// Filter tanggal (peta + Riwayat Genangan). 'all' = semua tanggal, atau 'YYYY-MM-DD' (WITA).
+let selectedDay = 'all';
 
 // Sensor Logs
 let currentLogsData = [];
@@ -57,6 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupLegendToggle();
     setupSensorLogsHandlers();
     setupHistoryHandlers(); // 🔧 Inisialisasi Search Bar Riwayat
+    setupDayFilterHandlers(); // 📅 Filter tanggal (peta + riwayat)
 
     // ============================================================
     // LISTENER: FLOOD POINTS
@@ -113,6 +117,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         console.log(`📊 GPS: ${currentVehicleData.length} | Raw: ${currentFloodData.length} | Segmen: ${currentFloodSegments.length}`);
 
+        // 📅 Perbarui daftar tanggal yang tersedia (dan reset ke "semua" jika tanggal terpilih sudah tidak ada data)
+        populateDayOptions(currentAllData);
+
         updateUI(currentAllData, { 
             filterTable: true, 
             segmentCount: currentFloodSegments.length 
@@ -125,8 +132,8 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCharts(currentFloodData);
         updateFloodSegmentsTable(currentFloodSegments);
 
-        redrawMapFromData(currentVehicleData, currentFloodSegments, currentOffRoadData)
-        .catch(err => console.error('Map error:', err));
+        // Peta digambar dari data yang sudah disaring tanggal (tanpa filter = sama seperti sebelumnya)
+        redrawMapForSelectedDay(false);
 
         if (currentVehicleData.length > 0 && typeof prefetchStreetNames === 'function') {
             prefetchStreetNames(currentVehicleData).then(() => {
@@ -428,7 +435,8 @@ function applyHistoryFilter() {
 
     const filtered = currentAllData.filter(d => {
         if (filterStatus !== 'all' && (d.status || '').toLowerCase() !== filterStatus) return false;
-        
+        if (selectedDay !== 'all' && dayKey(d.timestamp) !== selectedDay) return false;
+
         if (searchTerms.length > 0) {
             const text = `${d.segment_id} ${d.location} ${d.latitude} ${d.longitude}`.toLowerCase();
             // 🔧 Cek apakah SALAH SATU dari ID segmen cocok dengan data
@@ -460,7 +468,7 @@ function setupHistoryHandlers() {
         btnReset.addEventListener('click', () => {
             if (searchInput) searchInput.value = '';
             if (filterStatus) filterStatus.value = 'all';
-            applyHistoryFilter();
+            setSelectedDay('all'); // juga memanggil applyHistoryFilter()
         });
     }
 
@@ -468,6 +476,118 @@ function setupHistoryHandlers() {
     if (btnExportCSV) {
         btnExportCSV.addEventListener('click', exportHistoryAllCSV);
     }
+}
+
+// ============================================================
+// FILTER TANGGAL (PETA + RIWAYAT GENANGAN)
+// Satu pilihan tanggal dipakai bersama oleh dropdown di peta (#mapDayFilter)
+// dan di Riwayat Genangan (#historyDayFilter). Hari dihitung dalam WITA
+// (Asia/Makassar, UTC+8) agar sama dengan jam yang tampil di dashboard.
+// Hanya memengaruhi tampilan peta & tabel riwayat; statistik, grafik, notifikasi,
+// auto-hapus segmen, dan ekspor CSV tetap memakai seluruh data.
+// ============================================================
+const DAY_TZ_OFFSET_MS = 8 * 3600 * 1000;
+
+function dayKey(ts) {
+    const t = Number(ts);
+    if (!Number.isFinite(t) || t <= 0) return null;
+    return new Date(t + DAY_TZ_OFFSET_MS).toISOString().slice(0, 10);   // 'YYYY-MM-DD'
+}
+
+function dayOptionText(day, count) {
+    const [y, m, d] = day.split('-');
+    return `${d}/${m}/${y} · ${count} data`;
+}
+
+function populateDayOptions(data) {
+    const counts = new Map();
+    (data || []).forEach(p => {
+        const k = dayKey(p.timestamp);
+        if (k) counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    const days = [...counts.keys()].sort().reverse();   // terbaru di atas
+
+    // Tanggal terpilih sudah tidak punya data (mis. segmen dihapus otomatis) -> kembali ke semua
+    if (selectedDay !== 'all' && !counts.has(selectedDay)) selectedDay = 'all';
+
+    const signature = days.join(',');
+    [['mapDayFilter', 'Semua tanggal'], ['historyDayFilter', 'Semua Tanggal']].forEach(([id, allLabel]) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+
+        if (sel.dataset.days !== signature) {
+            // Daftar tanggal berubah -> bangun ulang opsi
+            sel.innerHTML = `<option value="all">${allLabel}</option>` +
+                days.map(d => `<option value="${d}">${dayOptionText(d, counts.get(d))}</option>`).join('');
+            sel.dataset.days = signature;
+        } else {
+            // Daftar tanggal sama -> hanya segarkan jumlah data, tanpa membangun ulang
+            // (supaya dropdown yang sedang dibuka tidak menutup saat data live masuk)
+            Array.from(sel.options).forEach(o => {
+                if (o.value === 'all') return;
+                const text = dayOptionText(o.value, counts.get(o.value));
+                if (o.textContent !== text) o.textContent = text;
+            });
+        }
+        sel.value = selectedDay;
+    });
+}
+
+function syncDaySelects() {
+    ['mapDayFilter', 'historyDayFilter'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (sel && sel.value !== selectedDay) sel.value = selectedDay;
+    });
+}
+
+// Data untuk peta, disaring menurut tanggal terpilih. Variabel global (currentFloodSegments, dll.)
+// tetap utuh karena dipakai fitur lain (mis. auto-hapus segmen).
+function getDayFilteredMapData() {
+    if (selectedDay === 'all') {
+        return { vehicle: currentVehicleData, segments: currentFloodSegments, offRoad: currentOffRoadData };
+    }
+    const inDay = ts => dayKey(ts) === selectedDay;
+    return {
+        vehicle:  currentVehicleData.filter(p => inDay(p.timestamp)),
+        segments: currentFloodSegments.filter(s => inDay(s.firstTimestamp) || inDay(s.lastTimestamp)),
+        offRoad:  currentOffRoadData.filter(p => inDay(p.timestamp))
+    };
+}
+
+function fitMapToDayData(m) {
+    if (selectedDay === 'all') return;
+    if (typeof map === 'undefined' || !map || typeof L === 'undefined') return;
+    // Peta sedang tersembunyi (halaman lain) -> lewati; tombol "Fit" tetap bisa dipakai nanti
+    const c = map.getContainer && map.getContainer();
+    if (c && c.offsetWidth === 0) return;
+
+    const pts = m.segments
+        .map(s => [Number(s.centerLat), Number(s.centerLng)])
+        .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && (a !== 0 || b !== 0));
+    if (pts.length === 0) return;
+    map.fitBounds(L.latLngBounds(pts), { padding: [50, 50], maxZoom: 17 });
+}
+
+function redrawMapForSelectedDay(fit) {
+    const m = getDayFilteredMapData();
+    return redrawMapFromData(m.vehicle, m.segments, m.offRoad)
+        .then(() => { if (fit) fitMapToDayData(m); })
+        .catch(err => console.error('Map error:', err));
+}
+
+function setSelectedDay(day, opts) {
+    const changed = day !== selectedDay;
+    selectedDay = day;
+    syncDaySelects();
+    applyHistoryFilter();
+    if (changed) redrawMapForSelectedDay(!(opts && opts.fit === false));
+}
+
+function setupDayFilterHandlers() {
+    ['mapDayFilter', 'historyDayFilter'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (sel) sel.addEventListener('change', () => setSelectedDay(sel.value));
+    });
 }
 
 // ============================================================
