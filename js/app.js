@@ -322,103 +322,96 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-
 // ============================================================
-// GROUP FLOOD POINTS → SEGMENTS
-// 1 segment_id = 1 marker
-// Semua pembacaan dengan ID yang sama digabungkan
+// GROUP FLOOD POINTS → SEGMENTS (1 segment = 1 titik flood)
 // ============================================================
 function groupFloodSegments(floodData) {
     if (!floodData || floodData.length === 0) return [];
 
+    // Satu segment_id menghasilkan tepat satu segmen/marker.
+    // Semua pembacaan berulang dengan ID yang sama digabungkan.
     const groups = new Map();
 
     floodData.forEach(p => {
-        const sid = String(p.segment_id || '').trim();
+        const segmentId = String(p.segment_id || '').trim();
+        if (!segmentId) return;
 
-        if (!sid) return;
-
-        let g = groups.get(sid);
-
-        if (!g) {
-            g = {
-                segment_id: sid,
-                points: [],
-                sumDepth: 0,
-                maxDepth: 0,
-                minLat: p.latitude,
-                maxLat: p.latitude,
-                minLng: p.longitude,
-                maxLng: p.longitude,
-                firstTimestamp: p.timestamp,
-                lastTimestamp: p.timestamp,
-                source: p.source
-            };
-
-            groups.set(sid, g);
-        }
-
-        const depth = Number(p.depth) || 0;
-
-        // Gabungkan seluruh pembacaan dengan segment_id sama
-        g.points.push(p);
-        g.sumDepth += depth;
-        g.maxDepth = Math.max(g.maxDepth, depth);
-
-        g.minLat = Math.min(g.minLat, p.latitude);
-        g.maxLat = Math.max(g.maxLat, p.latitude);
-        g.minLng = Math.min(g.minLng, p.longitude);
-        g.maxLng = Math.max(g.maxLng, p.longitude);
-
-        g.firstTimestamp = Math.min(g.firstTimestamp, p.timestamp);
-        g.lastTimestamp = Math.max(g.lastTimestamp, p.timestamp);
+        if (!groups.has(segmentId)) groups.set(segmentId, []);
+        groups.get(segmentId).push(p);
     });
 
-    return Array.from(groups.values()).map(g => {
-        const sortedPoints = [...g.points].sort(
-            (a, b) => a.timestamp - b.timestamp
+    return Array.from(groups.entries()).map(([segmentId, points]) => {
+        const sortedPoints = [...points].sort(
+            (a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0)
         );
 
-        const avgDepth = g.sumDepth / g.points.length;
+        const depths = sortedPoints
+            .map(p => Number(p.depth))
+            .filter(Number.isFinite);
+        const avgDepth = depths.length
+            ? depths.reduce((sum, value) => sum + value, 0) / depths.length
+            : 0;
+        const maxDepth = depths.length ? Math.max(...depths) : 0;
 
-        const category =
-            avgDepth < 10 ? 'aman' :
-            avgDepth < 20 ? 'siaga' : 'bahaya';
+        const validCoordinates = sortedPoints.filter(p =>
+            Number.isFinite(Number(p.latitude)) &&
+            Number.isFinite(Number(p.longitude))
+        );
+        const centerLat = validCoordinates.length
+            ? validCoordinates.reduce((sum, p) => sum + Number(p.latitude), 0) / validCoordinates.length
+            : 0;
+        const centerLng = validCoordinates.length
+            ? validCoordinates.reduce((sum, p) => sum + Number(p.longitude), 0) / validCoordinates.length
+            : 0;
+
+        const timestamps = sortedPoints
+            .map(p => Number(p.timestamp))
+            .filter(Number.isFinite);
+        const firstTimestamp = timestamps.length ? Math.min(...timestamps) : 0;
+        const lastTimestamp = timestamps.length ? Math.max(...timestamps) : 0;
 
         let lengthM = 0;
-
-        for (let i = 1; i < sortedPoints.length; i++) {
+        for (let i = 1; i < validCoordinates.length; i++) {
             lengthM += haversine(
-                sortedPoints[i - 1].latitude,
-                sortedPoints[i - 1].longitude,
-                sortedPoints[i].latitude,
-                sortedPoints[i].longitude
+                Number(validCoordinates[i - 1].latitude),
+                Number(validCoordinates[i - 1].longitude),
+                Number(validCoordinates[i].latitude),
+                Number(validCoordinates[i].longitude)
             );
         }
 
+        const category = avgDepth < APP.thresholdSiaga
+            ? 'aman'
+            : avgDepth < APP.thresholdBahaya ? 'siaga' : 'bahaya';
+
         return {
-            segment_id: g.segment_id,
-            pointCount: g.points.length,
+            segment_id: segmentId,
+            pointCount: points.length,
             avgDepth: Math.round(avgDepth * 10) / 10,
-            maxDepth: Math.round(g.maxDepth * 10) / 10,
-            category: category,
-
-            centerLat: (g.minLat + g.maxLat) / 2,
-            centerLng: (g.minLng + g.maxLng) / 2,
-
-            firstTimestamp: g.firstTimestamp,
-            lastTimestamp: g.lastTimestamp,
-            durationSec: Math.round(
-                (g.lastTimestamp - g.firstTimestamp) / 1000
-            ),
-
+            maxDepth: Math.round(maxDepth * 10) / 10,
+            category,
+            centerLat,
+            centerLng,
+            firstTimestamp,
+            lastTimestamp,
+            durationSec: Math.round((lastTimestamp - firstTimestamp) / 1000),
             lengthM: Math.round(lengthM * 10) / 10,
-            source: g.source,
+            source: sortedPoints[0]?.source || 'gps',
             points: sortedPoints
         };
     }).sort((a, b) => b.lastTimestamp - a.lastTimestamp);
 }
 
+function haversine(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat/2)**2 +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+              Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+}
 
 // ============================================================
 // FUNGSI FILTER PENCARIAN RIWAYAT GENANGAN
@@ -467,6 +460,125 @@ function setupHistoryHandlers() {
             applyHistoryFilter();
         });
     }
+
+    const btnExportCSV = document.getElementById('btnExportHistoryCSV');
+    if (btnExportCSV) {
+        btnExportCSV.addEventListener('click', exportHistorySegmentsCSV);
+    }
+}
+
+// ============================================================
+// EKSPOR RIWAYAT GENANGAN — 1 BARIS PER SEGMENT_ID
+// Pembacaan berulang pada segmen yang sama diringkas.
+// ============================================================
+function exportHistorySegmentsCSV() {
+    const searchRaw = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
+    const filterStatus = document.getElementById('historyFilterStatus')?.value || 'all';
+    const searchTerms = searchRaw.split(',').map(term => term.trim()).filter(Boolean);
+
+    // Ambil pembacaan genangan GPS yang valid, sama seperti dasar deteksi segmen.
+    const floodReadings = (currentAllData || []).filter(p =>
+        p.source === 'gps' &&
+        Number.isFinite(Number(p.latitude)) &&
+        Number.isFinite(Number(p.longitude)) &&
+        Number(p.depth) >= DRY_THRESHOLD &&
+        p.segment_id &&
+        p.depth_valid !== false
+    );
+
+    // Kelompokkan berdasarkan ID, bukan jumlah pembacaan atau kedekatan koordinat.
+    const groups = new Map();
+    floodReadings.forEach(p => {
+        const id = String(p.segment_id).trim();
+        if (!id) return;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(p);
+    });
+
+    const rows = Array.from(groups.entries()).map(([segmentId, points]) => {
+        const avg = key => {
+            const values = points.map(p => Number(p[key])).filter(Number.isFinite);
+            return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : '';
+        };
+        const depths = points.map(p => Number(p.depth)).filter(Number.isFinite);
+        const timestamps = points.map(p => Number(p.timestamp)).filter(Number.isFinite);
+        const latitude = avg('latitude');
+        const longitude = avg('longitude');
+        const avgDepth = depths.length ? depths.reduce((sum, value) => sum + value, 0) / depths.length : 0;
+        const maxDepth = depths.length ? Math.max(...depths) : 0;
+        const status = avgDepth < APP.thresholdSiaga ? 'aman' :
+            avgDepth < APP.thresholdBahaya ? 'siaga' : 'bahaya';
+        const startTimestamp = timestamps.length ? Math.min(...timestamps) : '';
+        const endTimestamp = timestamps.length ? Math.max(...timestamps) : '';
+        const location = getLocationName({ latitude, longitude });
+
+        return {
+            segmentId,
+            location,
+            latitude,
+            longitude,
+            readingCount: points.length,
+            avgDepth,
+            maxDepth,
+            status,
+            startTimestamp,
+            endTimestamp,
+            durationSeconds: timestamps.length > 1 ? Math.round((endTimestamp - startTimestamp) / 1000) : 0,
+            avgImuZ: avg('imuZ'),
+            avgImuMag: avg('imuMag'),
+            avgPitch: avg('pitch'),
+            avgRoll: avg('roll'),
+            avgSatellites: avg('satellites'),
+            source: 'gps'
+        };
+    }).filter(row => {
+        if (filterStatus !== 'all' && row.status !== filterStatus) return false;
+        if (searchTerms.length) {
+            const searchable = `${row.segmentId} ${row.location} ${row.latitude} ${row.longitude}`.toLowerCase();
+            if (!searchTerms.some(term => searchable.includes(term))) return false;
+        }
+        return true;
+    }).sort((a, b) => b.endTimestamp - a.endTimestamp);
+
+    if (!rows.length) {
+        alert('Tidak ada segmen genangan yang sesuai dengan pencarian/filter untuk diekspor.');
+        return;
+    }
+
+    const headers = [
+        'No', 'Segment_ID', 'Lokasi', 'Latitude', 'Longitude',
+        'Jumlah_Pembacaan', 'Kedalaman_Rata_rata_cm', 'Kedalaman_Maksimum_cm', 'Status',
+        'Waktu_Mulai_WITA', 'Waktu_Selesai_WITA', 'Durasi_detik',
+        'IMU_Z_Rata_rata_g', 'IMU_Mag_Rata_rata_g', 'Pitch_Rata_rata_deg',
+        'Roll_Rata_rata_deg', 'Satelit_Rata_rata', 'Source'
+    ];
+
+    const csvEscape = value => {
+        let text = value === null || value === undefined ? '' : String(value);
+        // Cegah formula injection ketika file dibuka di aplikasi spreadsheet.
+        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+    };
+
+    const csvRows = rows.map((row, index) => [
+        index + 1, row.segmentId, row.location,
+        Number(row.latitude).toFixed(6), Number(row.longitude).toFixed(6),
+        row.readingCount, row.avgDepth.toFixed(2), row.maxDepth.toFixed(2), row.status,
+        row.startTimestamp ? formatDateTime(row.startTimestamp) : '',
+        row.endTimestamp ? formatDateTime(row.endTimestamp) : '',
+        row.durationSeconds, row.avgImuZ === '' ? '' : Number(row.avgImuZ).toFixed(3),
+        row.avgImuMag === '' ? '' : Number(row.avgImuMag).toFixed(3),
+        row.avgPitch === '' ? '' : Number(row.avgPitch).toFixed(2),
+        row.avgRoll === '' ? '' : Number(row.avgRoll).toFixed(2),
+        row.avgSatellites === '' ? '' : Number(row.avgSatellites).toFixed(1),
+        row.source
+    ]);
+
+    const csv = '\uFEFF' + [headers, ...csvRows]
+        .map(line => line.map(csvEscape).join(','))
+        .join('\r\n');
+
+    downloadFile(csv, `riwayat_genangan_per_segmen_${formatDateForFile()}.csv`, 'text/csv');
 }
 
 // ============================================================
