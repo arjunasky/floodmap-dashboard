@@ -102,4 +102,11 @@ function onSensorLogsOnce(callback) {
   });
 }
 
+// Ambil SEMUA sensor_logs tanpa limit.
+// Dipakai khusus untuk ekspor (CSV/JSON/Excel) agar data penelitian lengkap,
+// sementara tampilan tabel tetap dibatasi 1000 log terbaru agar halaman ringan.
+function fetchAllSensorLogs() {
+  return db.ref('sensor_logs').once('value').then((snap) => snap.val() || {});
+}
+
 console.log('✅ firebase-config.js loaded');

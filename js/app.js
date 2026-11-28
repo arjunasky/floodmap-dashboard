@@ -624,12 +624,14 @@ function updateSensorLogsUI(logsData) {
     updateLogsStats();
 }
 
-function applyLogsFilter() {
+// Terapkan filter (cari / status / source) yang sedang aktif di UI, lalu urutkan
+// dari terbaru. Dipakai oleh tabel (1000 log terbaru) dan oleh ekspor (semua log).
+function filterAndSortLogs(logsObj) {
     const search = (document.getElementById('logsSearch')?.value || '').toLowerCase().trim();
     const filterStatus = document.getElementById('logsFilterStatus')?.value || 'all';
     const filterSource = document.getElementById('logsFilterSource')?.value || 'all';
 
-    filteredLogsData = Object.entries(currentLogsData || {})
+    return Object.entries(logsObj || {})
         .map(([key, log]) => ({
             ...log,
             _key: key, 
@@ -646,7 +648,10 @@ function applyLogsFilter() {
             return true;
         })
         .sort((a, b) => b._timestamp - a._timestamp);
+}
 
+function applyLogsFilter() {
+    filteredLogsData = filterAndSortLogs(currentLogsData);
     renderLogsTable();
 }
 
@@ -734,8 +739,38 @@ function updateLogsStats() {
     }
 }
 
-function exportLogsCSV() {
-    const data = filteredLogsData;
+// ============================================================
+// EKSPOR SENSOR LOGS — MENGAMBIL SEMUA LOG DARI FIREBASE
+// Tabel hanya memuat 1000 log terbaru (lihat firebase-config.js), tetapi ekspor
+// mengambil seluruh node sensor_logs tanpa limit, lalu menerapkan filter yang
+// sedang aktif (cari / status / source) seperti sebelumnya.
+// Mengembalikan null jika gagal, supaya tidak diam-diam mengekspor data parsial.
+// ============================================================
+async function getLogsForExport(btnId) {
+    const btn = document.getElementById(btnId);
+    const originalHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="ti ti-loader ti-spin"></i> Mengambil data...';
+    }
+    try {
+        const allLogs = await fetchAllSensorLogs();
+        return filterAndSortLogs(allLogs);
+    } catch (err) {
+        console.error('Gagal mengambil seluruh sensor_logs:', err);
+        alert('Gagal mengambil seluruh data log dari Firebase. Ekspor dibatalkan.\n' + (err && err.message ? err.message : err));
+        return null;
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+        }
+    }
+}
+
+async function exportLogsCSV() {
+    const data = await getLogsForExport('btnExportLogsCSV');
+    if (!data) return;
     if (data.length === 0) { alert('Tidak ada data untuk diexport'); return; }
 
     const headers = [
@@ -762,14 +797,16 @@ function exportLogsCSV() {
     downloadFile(csv, `sensor_logs_${formatDateForFile()}.csv`, 'text/csv;charset=utf-8;');
 }
 
-function exportLogsJSON() {
-    const data = filteredLogsData;
+async function exportLogsJSON() {
+    const data = await getLogsForExport('btnExportLogsJSON');
+    if (!data) return;
     if (data.length === 0) { alert('Tidak ada data untuk diexport'); return; }
     downloadFile(JSON.stringify(data, null, 2), `sensor_logs_${formatDateForFile()}.json`, 'application/json');
 }
 
-function exportLogsExcel() {
-    const data = filteredLogsData;
+async function exportLogsExcel() {
+    const data = await getLogsForExport('btnExportLogsExcel');
+    if (!data) return;
     if (data.length === 0) { alert('Tidak ada data untuk diexport'); return; }
 
     let html = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body><table border="1">';
