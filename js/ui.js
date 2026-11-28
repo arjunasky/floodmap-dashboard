@@ -197,7 +197,9 @@ function updateHistoryTable(dataArray) {
         const imuZ = parseFloat(d.imuZ) || 0;
         const imuMag = parseFloat(d.imuMag) || 0;
         const pitch = parseFloat(d.pitch) || 0;
-        const roll = parseFloat(d.roll) || 0;
+        const hdop = (d.hdop !== null && d.hdop !== undefined && d.hdop !== '' && Number.isFinite(Number(d.hdop)))
+            ? Number(d.hdop).toFixed(1)
+            : '-';
         const segment = (d.segment_id || '-');
 
         return `<tr>
@@ -210,8 +212,8 @@ function updateHistoryTable(dataArray) {
             <td>${imuZ.toFixed(2)}</td>
             <td>${imuMag.toFixed(2)}</td>
             <td>${pitch.toFixed(1)}°</td>
-            <td>${roll.toFixed(1)}°</td>
             <td>${d.satellites || 0}</td>
+            <td>${hdop}</td>
         </tr>`;
     }).join('');
 
