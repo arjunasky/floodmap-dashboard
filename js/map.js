@@ -329,6 +329,15 @@ async function redrawMapFromData(allData, segmentsData, offRoadData) {
         const finalLng = snapped.lng; 
         const gpsError = snapped.distance;
 
+        if (cat === 'aman') {
+    console.log('MARKER AMAN:', {
+        segment_id: sid,
+        avgDepth: avgDepth,
+        latitude: finalLat,
+        longitude: finalLng
+    });
+}
+
         let lengthM = seg.lengthM || 0;
 
         const icon = L.divIcon({
