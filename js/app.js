@@ -70,6 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 latitude:   parseFloat(p.latitude),
                 longitude:  parseFloat(p.longitude),
                 depth:      parseFloat(p.depth) || 0,
+                depth_raw:  p.depth_raw !== undefined && p.depth_raw !== null && p.depth_raw !== '' ? parseFloat(p.depth_raw) : null,
                 status:     (p.status || 'aman').toLowerCase(),
                 location:   p.location || '-',
                 timestamp:  p.timestamp || Date.now(),
@@ -80,7 +81,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 segment_id: p.segment_id || '',
                 depth_valid: p.depth_valid !== false,
                 source:     String(p.source || 'gps').toLowerCase().trim(),
-                satellites: parseInt(p.satellites) || 0
+                satellites: parseInt(p.satellites) || 0,
+                hdop:       p.hdop !== undefined && p.hdop !== null && p.hdop !== '' ? parseFloat(p.hdop) : null,
+                device:     p.device || ''
             }))
             .filter(p => !isNaN(p.latitude) && !isNaN(p.longitude))
             .sort((a, b) => a.timestamp - b.timestamp);
@@ -463,122 +466,66 @@ function setupHistoryHandlers() {
 
     const btnExportCSV = document.getElementById('btnExportHistoryCSV');
     if (btnExportCSV) {
-        btnExportCSV.addEventListener('click', exportHistorySegmentsCSV);
+        btnExportCSV.addEventListener('click', exportHistoryAllCSV);
     }
 }
 
 // ============================================================
-// EKSPOR RIWAYAT GENANGAN — 1 BARIS PER SEGMENT_ID
-// Pembacaan berulang pada segmen yang sama diringkas.
+// EKSPOR RIWAYAT GENANGAN — SEMUA PEMBACAAN (TANPA PENGELOMPOKAN)
+// Satu baris CSV untuk setiap entri flood_points di Firebase.
+// Ekspor tidak mengikuti filter tabel agar seluruh riwayat terunduh.
 // ============================================================
-function exportHistorySegmentsCSV() {
-    const searchRaw = (document.getElementById('historySearch')?.value || '').toLowerCase().trim();
-    const filterStatus = document.getElementById('historyFilterStatus')?.value || 'all';
-    const searchTerms = searchRaw.split(',').map(term => term.trim()).filter(Boolean);
+function exportHistoryAllCSV() {
+    const data = [...(currentAllData || [])]
+        .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
 
-    // Ambil pembacaan genangan GPS yang valid, sama seperti dasar deteksi segmen.
-    const floodReadings = (currentAllData || []).filter(p =>
-        p.source === 'gps' &&
-        Number.isFinite(Number(p.latitude)) &&
-        Number.isFinite(Number(p.longitude)) &&
-        Number(p.depth) >= DRY_THRESHOLD &&
-        p.segment_id &&
-        p.depth_valid !== false
-    );
-
-    // Kelompokkan berdasarkan ID, bukan jumlah pembacaan atau kedekatan koordinat.
-    const groups = new Map();
-    floodReadings.forEach(p => {
-        const id = String(p.segment_id).trim();
-        if (!id) return;
-        if (!groups.has(id)) groups.set(id, []);
-        groups.get(id).push(p);
-    });
-
-    const rows = Array.from(groups.entries()).map(([segmentId, points]) => {
-        const avg = key => {
-            const values = points.map(p => Number(p[key])).filter(Number.isFinite);
-            return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : '';
-        };
-        const depths = points.map(p => Number(p.depth)).filter(Number.isFinite);
-        const timestamps = points.map(p => Number(p.timestamp)).filter(Number.isFinite);
-        const latitude = avg('latitude');
-        const longitude = avg('longitude');
-        const avgDepth = depths.length ? depths.reduce((sum, value) => sum + value, 0) / depths.length : 0;
-        const maxDepth = depths.length ? Math.max(...depths) : 0;
-        const status = avgDepth < APP.thresholdSiaga ? 'aman' :
-            avgDepth < APP.thresholdBahaya ? 'siaga' : 'bahaya';
-        const startTimestamp = timestamps.length ? Math.min(...timestamps) : '';
-        const endTimestamp = timestamps.length ? Math.max(...timestamps) : '';
-        const location = getLocationName({ latitude, longitude });
-
-        return {
-            segmentId,
-            location,
-            latitude,
-            longitude,
-            readingCount: points.length,
-            avgDepth,
-            maxDepth,
-            status,
-            startTimestamp,
-            endTimestamp,
-            durationSeconds: timestamps.length > 1 ? Math.round((endTimestamp - startTimestamp) / 1000) : 0,
-            avgImuZ: avg('imuZ'),
-            avgImuMag: avg('imuMag'),
-            avgPitch: avg('pitch'),
-            avgRoll: avg('roll'),
-            avgSatellites: avg('satellites'),
-            source: 'gps'
-        };
-    }).filter(row => {
-        if (filterStatus !== 'all' && row.status !== filterStatus) return false;
-        if (searchTerms.length) {
-            const searchable = `${row.segmentId} ${row.location} ${row.latitude} ${row.longitude}`.toLowerCase();
-            if (!searchTerms.some(term => searchable.includes(term))) return false;
-        }
-        return true;
-    }).sort((a, b) => b.endTimestamp - a.endTimestamp);
-
-    if (!rows.length) {
-        alert('Tidak ada segmen genangan yang sesuai dengan pencarian/filter untuk diekspor.');
+    if (!data.length) {
+        alert('Tidak ada data riwayat genangan untuk diekspor.');
         return;
     }
 
     const headers = [
-        'No', 'Segment_ID', 'Lokasi', 'Latitude', 'Longitude',
-        'Jumlah_Pembacaan', 'Kedalaman_Rata_rata_cm', 'Kedalaman_Maksimum_cm', 'Status',
-        'Waktu_Mulai_WITA', 'Waktu_Selesai_WITA', 'Durasi_detik',
-        'IMU_Z_Rata_rata_g', 'IMU_Mag_Rata_rata_g', 'Pitch_Rata_rata_deg',
-        'Roll_Rata_rata_deg', 'Satelit_Rata_rata', 'Source'
+        'No', 'Timestamp', 'Waktu', 'Depth_cm', 'Status', 'Raw_cm',
+        'Latitude', 'Longitude', 'Satellites', 'HDOP', 'Source',
+        'IMU_Z', 'IMU_Mag', 'Pitch', 'Segment_ID', 'Device'
     ];
 
     const csvEscape = value => {
         let text = value === null || value === undefined ? '' : String(value);
-        // Cegah formula injection ketika file dibuka di aplikasi spreadsheet.
+        // Cegah formula injection saat CSV dibuka di aplikasi spreadsheet.
         if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
         return `"${text.replace(/"/g, '""')}"`;
     };
 
-    const csvRows = rows.map((row, index) => [
-        index + 1, row.segmentId, row.location,
-        Number(row.latitude).toFixed(6), Number(row.longitude).toFixed(6),
-        row.readingCount, row.avgDepth.toFixed(2), row.maxDepth.toFixed(2), row.status,
-        row.startTimestamp ? formatDateTime(row.startTimestamp) : '',
-        row.endTimestamp ? formatDateTime(row.endTimestamp) : '',
-        row.durationSeconds, row.avgImuZ === '' ? '' : Number(row.avgImuZ).toFixed(3),
-        row.avgImuMag === '' ? '' : Number(row.avgImuMag).toFixed(3),
-        row.avgPitch === '' ? '' : Number(row.avgPitch).toFixed(2),
-        row.avgRoll === '' ? '' : Number(row.avgRoll).toFixed(2),
-        row.avgSatellites === '' ? '' : Number(row.avgSatellites).toFixed(1),
-        row.source
+    const numberOrBlank = (value, digits) => {
+        if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '';
+        return digits === undefined ? Number(value) : Number(value).toFixed(digits);
+    };
+
+    const csvRows = data.map((row, index) => [
+        index + 1,
+        row.timestamp || '',
+        row.timestamp ? formatDateTime(row.timestamp) : '',
+        numberOrBlank(row.depth, 1),
+        row.status || '',
+        numberOrBlank(row.depth_raw, 1),
+        numberOrBlank(row.latitude, 6),
+        numberOrBlank(row.longitude, 6),
+        numberOrBlank(row.satellites),
+        numberOrBlank(row.hdop, 1),
+        row.source || '',
+        numberOrBlank(row.imuZ, 3),
+        numberOrBlank(row.imuMag, 3),
+        numberOrBlank(row.pitch, 2),
+        row.segment_id || '',
+        row.device || ''
     ]);
 
     const csv = '\uFEFF' + [headers, ...csvRows]
         .map(line => line.map(csvEscape).join(','))
         .join('\r\n');
 
-    downloadFile(csv, `riwayat_genangan_per_segmen_${formatDateForFile()}.csv`, 'text/csv');
+    downloadFile(csv, `riwayat_genangan_semua_data_${formatDateForFile()}.csv`, 'text/csv;charset=utf-8;');
 }
 
 // ============================================================
